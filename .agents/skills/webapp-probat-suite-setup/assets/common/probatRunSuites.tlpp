@@ -1,0 +1,249 @@
+#include 'tlpp-core.th'
+#include 'totvs.ch'
+
+namespace test.common
+
+// ============================================================================
+// Helper compartilhado: orquestra o pipeline ProBat de um runner (run por
+// suite -> export POR SUITE -> espera adaptativa -> rename do parcial ->
+// stamp/agregacao). Roda SILENCIOSO: a janela de progresso (FWMsgRun) esta
+// desligada por lProgWin - ver a nota do bypass em runProbatSuites.
+// Retorna o path carimbado.
+// Sem discovery() manual: o ambiente roda em modo de descoberta automatica
+// (a chamada era rejeitada com "cannot be called in this discovery mode").
+//
+// EXPORT POR SUITE (limite ~64KB do engine): tlpp.probat.export serializa o
+// resultado num unico XML e TRUNCA o corpo a ~64KB (0x10000, corte mid-atributo)
+// em runs multi-suite grandes - os totais do raiz saem certos, o corpo nao.
+// Por isso cada suite roda com uma chave custom propria (<cKey>-S<n>), e
+// exportada individualmente (cada parcial fica abaixo do limite) e renomeada
+// para <cKey>_part<NN>.xml (o export do engine tem nome fixo do appserver.ini;
+// sem o rename o proximo export sobrescreveria). O stamp (u_stampResults)
+// detecta os parciais e agrega num unico XML integro via u_mergeProbatXml.
+//
+// Progresso: DESLIGADO (lProgWin .F.) - o FWMsgRun crasha no proprio END e
+// derruba a thread depois do run, em qualquer tipo de cliente e lib. O run fica
+// sem feedback entre o input e o veredito; o caminho interativo segue no fonte
+// para religar numa linha. Quando religado: FWMsgRun gerencia a janela (abre e
+// FECHA sozinho), cada etapa atualiza por oSay:SetText e SysRefresh() bombeia a
+// fila de mensagens para repintar durante o Sleep do pipeline (ProcessMessage()
+// nao existe em AdvPL - nao usar).
+// Espera adaptativa: apos cada export, poll do XML com custom="<cKey>-S<n>" (a
+// materializacao e assincrona) ate aparecer ou timeout ~10s, tornando o rename
+// do parcial e o stamp confiaveis.
+// O run das suites permanece com Sleep fixo (o ProBat nao expoe status).
+// Best-effort: falha aqui loga e nao derruba o run (os testes ja rodaram).
+// ============================================================================
+
+// poll do export: ~34 tentativas x 300ms ~ 10s de teto
+#define RUNSUITES_POLL_TRIES 34
+#define RUNSUITES_POLL_MS    300
+// varre so os N XML mais recentes por tick (o export recem-gravado e o mais novo)
+#define RUNSUITES_MAX_SCAN 20
+
+/*/{Protheus.doc} runProbatSuites
+Orquestra o pipeline ProBat de um runner (run silencioso: a tela de progresso
+esta desligada por lProgWin) com espera adaptativa do export. Monta o cKey a
+partir do prefixo; cada suite roda
+com chave propria (<cKey>-S<n>) e sai num export individual (contorna o limite
+~64KB do export do engine), os parciais sao renomeados e u_stampResults agrega
+e carimba.
+@type function
+@author <author>
+@since 13/07/2026
+@param cKeyPrefix, character, prefixo da chave do run (ex.: "PED")
+@param aSuites, array, nomes das suites a rodar (ja resolvidos pelo runner)
+@param jCfg, json, config do run gravada em <runParameters> pelo stamp
+@param lTela, logical, interatividade real (!IsBlind() capturado pre-RpcSetEnv)
+@return character, path do XML carimbado, ou "" em falha
+/*/
+User Function runProbatSuites(cKeyPrefix as character, aSuites as array, jCfg as json, lTela as logical) as character
+    Local cKey     := ""  as character
+    Local cNew     := ""  as character
+    // Janela de progresso (FWMsgRun) DESLIGADA de proposito - ver nota do bypass
+    // abaixo. Vire para .T. so quando o framework corrigir o crash do END.
+    Local lProgWin := .F. as logical
+    Private oSayProgress := nil   as object
+
+    Default cKeyPrefix := "RUN"
+    Default aSuites    := {}
+    Default jCfg       := nil
+    Default lTela      := .F.
+
+    cKey := AllTrim(cKeyPrefix) + "-" + StrTran(Time(), ":", "-")
+
+    // FWMsgRun crasha no PROPRIO END (ODLGSVG:END -> "argument error in function
+    // Len()" em TiraPilha): o pipeline roda inteiro e stampa, mas a thread cai
+    // ANTES do veredito, levando junto a tela de resultado.
+    //   - 1o caso: WebApp (client HTML, GetRemoteType 5) sob a lib 20251003.
+    //   - 2o caso (12/08/2026): outro ambiente, cliente NAO-5, build 7.00.240223P
+    //     -20260211, rodando runTestBuyers. Mesma pilha, lib mais nova.
+    // Ou seja: nao e especifico de um tipo de cliente nem de uma lib, entao o
+    // bypass passa a valer SEMPRE (lProgWin = .F.): roda headless-style, sem
+    // janela de progresso, e segue para o veredito - que pinta normal, porque o
+    // defeito e do FWMsgRun, nao do MsDialog.
+    // Custo: sem feedback de progresso durante o run (o pipeline e silencioso).
+    // Para reabilitar quando o framework corrigir, basta lProgWin := .T. - o
+    // caminho interativo abaixo segue intacto.
+    // GetRemoteType SEMPRE argless: a variante por referencia (@cRef) derruba a
+    // thread do runner.
+    If !lTela .Or. !lProgWin .Or. GetRemoteType() == 5
+        cNew := runPipeline(nil, aSuites, cKey, jCfg)
+        Return cNew
+    EndIf
+
+    // interativo: FWMsgRun abre a janela de progresso e a FECHA ao fim do bloco -
+    // o ciclo de vida da dialog e do framework, nunca nosso. NAO fechar MsDialog
+    // por conta propria a partir de TTimer/bInit: oDlg:End() avaliado de dentro de
+    // um codeblock do message-pump estoura "argument error in function Len()" em
+    // TiraPilha/MSDIALOG:END em builds especificos (lib 20251003; o MESMO fonte
+    // fechava limpo em outra lib). Padrao dos fontes 2510 (ex.: CTBM300, COMDOCREF).
+    // Progresso: oSay:SetText por etapa + SysRefresh() repinta durante os Sleep
+    // do pipeline (SysRefresh confirmado no espelho _binary_functions.prw).
+    // GOTCHA closure: codeblock ANINHADO nao captura nem parametro do bloco
+    // externo nem Local da funcao ("variable is not an object" em runtime).
+    // O escopo dinamico Private permanece visivel; sayProgress centraliza a UI.
+    FWMsgRun(, {|oSay| oSayProgress := oSay, cNew := runPipeline({|cTxt| sayProgress(cTxt) }, aSuites, cKey, jCfg) }, "ProBat - Executando testes", "Preparando...")
+Return cNew
+
+/*/{Protheus.doc} sayProgress
+Pinta o texto de progresso na janela do FWMsgRun. Le a Private oSayProgress
+(escopo dinamico da thread) porque codeblock aninhado nao captura Local; com
+a janela ausente (oSayProgress nil) vira no-op seguro.
+@type function
+@author <author>
+@since 15/07/2026
+@param cTxt, character, texto da etapa corrente
+@return variant, nil
+/*/
+Static Function sayProgress(cTxt as character)
+    If oSayProgress != nil
+        oSayProgress:SetText(cTxt)
+        SysRefresh()
+    EndIf
+Return nil
+
+/*/{Protheus.doc} runPipeline
+Executa o pipeline ProBat (run+export por suite / espera / rename parcial /
+stamp com agregacao). bProg (opcional) sinaliza a etapa corrente para a tela
+de progresso; nil = headless (sem UI).
+@type function
+@author <author>
+@since 13/07/2026
+@param bProg, codeblock, callback de progresso {|cTxt| ...} ou nil
+@param aSuites, array, nomes das suites
+@param cKey, character, chave do run (custom)
+@param jCfg, json, config do run para o stamp
+@return character, path do XML carimbado ou ""
+/*/
+Static Function runPipeline(bProg as codeblock, aSuites as array, cKey as character, jCfg as json) as character
+    Local cNew  := ""    as character
+    Local cKeyN := ""    as character
+    Local cFile := ""    as character
+    Local jMod  := nil   as json
+    Local nR    := 0     as numeric
+    Local nQtd  := 0     as numeric
+
+    nQtd := Len(aSuites)
+
+    If !tlpp.module('PROBAT', @jMod)
+        FWLogMsg("ERROR", , "runProbatSuites", FunName(), "", "0", "PROBAT nao instalado no ambiente", 0, 0)
+        Return ""
+    EndIf
+
+    // run + export POR SUITE: o export unico do engine trunca o corpo a ~64KB;
+    // cada suite roda com chave propria (<cKey>-S<n>), e exportada na hora e o
+    // XML parcial e renomeado antes do proximo export (nome fixo do engine).
+    For nR := 1 To nQtd
+        cKeyN := cKey + "-S" + cValToChar(nR)
+        progStep(bProg, "Rodando " + aSuites[nR] + " (" + cValToChar(nR) + "/" + cValToChar(nQtd) + ")...")
+        tlpp.probat.runOffCoverage("type:suite", aSuites[nR], "custom:" + cKeyN)
+        Sleep(2000)
+        progStep(bProg, "Exportando " + aSuites[nR] + "...")
+        tlpp.probat.export("type:custom", cKeyN)
+        cFile := waitExport(cKeyN, "")
+        If Empty(cFile)
+            FWLogMsg("WARN", , "runProbatSuites", FunName(), "", "0", "Export da suite " + aSuites[nR] + " nao materializou no timeout; parcial ausente do agregado", 0, 0)
+        Else
+            renamePart(cFile, cKey, nR, "")
+        EndIf
+    Next nR
+
+    progStep(bProg, "Consolidando resultado...")
+    cNew := test.common.u_stampResults(cKey, , jCfg)
+Return cNew
+
+// renomeia o export recem-materializado para o parcial deterministico
+// <cKey>_part<NN>.xml (NN zero-padded: ordem lexica = ordem das suites); o
+// irmao _warning.xml (quando existe) recebe o mesmo sufixo. Best-effort:
+// falha de rename loga WARN e o parcial fica de fora do agregado.
+Static Function renamePart(cFile as character, cKey as character, nPart as numeric, cDir as character)
+    Local cPart := ""  as character
+    Local cStem := ""  as character
+    Local cWarn := ""  as character
+
+    cPart := AllTrim(cKey) + "_part" + PadL(cValToChar(nPart), 2, "0")
+    If FRename(cDir + cFile, cDir + cPart + ".xml") != 0
+        FWLogMsg("WARN", , "runProbatSuites", FunName(), "", "0", "Falha ao renomear parcial " + cFile, 0, 0)
+        Return
+    EndIf
+    cStem := SubStr(cFile, 1, Len(cFile) - 4)
+    cWarn := cStem + "_warning.xml"
+    If File(cDir + cWarn)
+        FRename(cDir + cWarn, cDir + cPart + "_warning.xml")
+    EndIf
+Return
+
+// sinaliza a etapa corrente quando ha callback de progresso (interativo)
+Static Function progStep(bProg as codeblock, cTxt as character)
+    If ValType(bProg) == "B"
+        Eval(bProg, cTxt)
+    EndIf
+Return
+
+/*/{Protheus.doc} waitExport
+Espera adaptativa pela materializacao do export: procura o XML cujo conteudo tem
+custom="<cKey>" (ignorando *_warning.xml), com teto de ~10s. Torna o rename do
+parcial (e o stamp) confiavel sem depender de um Sleep fixo.
+@type function
+@author <author>
+@since 13/07/2026
+@param cKey, character, chave (custom) a confirmar no conteudo
+@param cDir, character, diretorio do export (default rootpath)
+@return character, nome do XML encontrado, ou "" se nao apareceu no timeout
+/*/
+Static Function waitExport(cKey as character, cDir as character) as character
+    Local aF     := {}     as array
+    Local cTag   := ""     as character
+    Local cFound := ""     as character
+    Local nTry   := 0      as numeric
+    Local nI     := 0      as numeric
+    Local nRead  := 0      as numeric
+
+    Default cDir := ""
+
+    cTag := 'custom="' + AllTrim(cKey) + '"'
+
+    Do While nTry < RUNSUITES_POLL_TRIES .And. Empty(cFound)
+        aF := Directory(cDir + "*.xml")
+        aSort(aF, , , {|x, y| DToS(x[3]) + x[4] > DToS(y[3]) + y[4] })
+        nRead := 0
+        For nI := 1 To Len(aF)
+            If "_warning.xml" $ Lower(aF[nI][1])
+                Loop
+            EndIf
+            If nRead >= RUNSUITES_MAX_SCAN
+                Exit
+            EndIf
+            nRead++
+            If cTag $ MemoRead(cDir + aF[nI][1])
+                cFound := aF[nI][1]
+                Exit
+            EndIf
+        Next nI
+        If Empty(cFound)
+            Sleep(RUNSUITES_POLL_MS)
+        EndIf
+        nTry++
+    EndDo
+Return cFound

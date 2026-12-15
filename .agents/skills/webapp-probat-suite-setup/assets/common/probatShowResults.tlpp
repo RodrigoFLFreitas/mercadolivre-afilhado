@@ -1,0 +1,355 @@
+#include 'tlpp-core.th'
+#include 'totvs.ch'
+
+namespace test.common
+
+// ============================================================================
+// Helper compartilhado: tela de veredito do run ProBat. Le o XML carimbado,
+// parseia via u_parseProbatXml e mostra: cabecalho com a chave do run + status
+// geral (verde/vermelho), data/hora, duracao e suites; abas (TFolder) com
+// Resumo (indicadores estilo probat-viewer), Testes (todos os casos com
+// status e detalhe das falhas) e XML (conteudo cru na tela). O rodape fica
+// fixo fora das abas: checkbox "Manter XML no servidor" (default desmarcado:
+// ao fechar em modo interativo apaga o XML carimbado + irmao _warning, para
+// nao acumular no servidor), "Copiar XML" (clipboard, p/ o probat-viewer) e
+// "Fechar". Headless (lTela .F.) nunca abre tela nem apaga (o XML e o unico
+// artefato do browser-run/CI).
+//
+// Exibicao gateada por lTela (interatividade REAL capturada pelo runner ANTES do
+// RpcSetEnv, que cega a thread): sem lTela cai no !IsBlind() (retrocompat).
+// MsDialog (TDialog) pinta em modo blind neste WebApp, ao contrario do ShowLog.
+// CONTRATO: a 1a MsDialog da thread instancia o tema do framework, que le
+// __cUserId - o runner deve ter chamado RpcSetEnv antes (direto ou via ParamBox);
+// runner input-less prepara o env em volta desta chamada (ver runTestCommon).
+// Best-effort: nenhuma falha aqui derruba o run.
+// ============================================================================
+
+// teto da previa da aba XML. O tipo character do AdvPL para em 65.535 bytes,
+// entao a aba XML (e o Copiar XML, que serializa a mesma string) nunca vai
+// carregar um run grande inteiro. A margem ate o teto evita que a montagem da
+// previa esbarre no limite; a lista da aba Testes NAO depende disso (vem do
+// scan em streaming) e continua completa.
+#define SHOW_XML_PREVIEW_MAX 60000
+
+/*/{Protheus.doc} showResults
+Mostra o veredito do run ProBat a partir do XML carimbado: cabecalho com chave,
+status, data/hora e duracao; abas Resumo / Testes / XML; rodape fixo com o
+checkbox "Manter XML no servidor" (controla a exclusao ao fechar, interativo),
+"Copiar XML" (clipboard) e "Fechar".
+@type function
+@author <author>
+@since 10/07/2026
+@param cXmlPath, character, caminho (relativo ao rootpath) do XML carimbado
+@param lTela, logical, interatividade real do runner (!IsBlind() pre-RpcSetEnv); nil -> usa !IsBlind()
+@return logical, .T. quando a tela foi exibida
+/*/
+User Function showResults(cXmlPath as character, lTela as logical) as logical
+    Local cTexto   := ""    as character
+    Local cChave   := ""    as character
+    Local cHead1   := ""    as character
+    Local cHead2   := ""    as character
+    Local cHead3   := ""    as character
+    Local cResumo  := ""    as character
+    Local cTestes  := ""    as character
+    Local jRes     := nil   as json
+    Local nClr     := 0     as numeric
+    Local lCut     := .F.   as logical
+    Local lKeepXml := .F.   as logical
+    Local oDlg     := nil   as object
+    Local oFolder  := nil   as object
+    Local oGet     := nil   as object
+    Local oChk     := nil   as object
+    Local oPnTop   := nil   as object
+    Local oPnBot   := nil   as object
+    Local oFont    := nil   as object
+    Local oFontV   := nil   as object
+
+    Default cXmlPath := ""
+    Default lTela    := nil
+
+    If ValType(lTela) != "L"
+        lTela := !IsBlind()
+    EndIf
+
+    If !lTela
+        FWLogMsg("INFO", , "showResults", FunName(), "", "0", "XML do run (headless): " + cXmlPath, 0, 0)
+        Return .F.
+    EndIf
+
+    // Leitura em STREAMING (nao MemoRead): o tipo character do AdvPL para em
+    // 65.535 bytes, entao um run grande lido para dentro de uma string perdia a
+    // cauda - a lista de casos parava no meio enquanto os totais do raiz (que
+    // ficam nos primeiros bytes) continuavam certos. O scan monta a lista
+    // completa; a aba XML fica com uma previa, que e o que cabe num controle.
+    jRes   := test.common.u_scanProbatXmlFile(cXmlPath)
+    cTexto := xmlPreview(cXmlPath, @lCut)
+
+    // chave do run: custom do XML; fallback nome do arquivo carimbado
+    cChave := jRes['custom']
+    If Empty(cChave)
+        cChave := baseName(cXmlPath)
+    EndIf
+
+    // cabecalho: chave + status geral (cor) e linha de contexto
+    If !jRes['parsed']
+        cHead1 := cChave + "  -  RESULTADO INDISPONIVEL"
+        nClr   := CLR_GRAY
+        cHead2 := "Nao foi possivel ler o XML do run - veja a aba XML"
+    Else
+        If jRes['failures'] > 0
+            cHead1 := cChave + "  -  REPROVADO"
+            nClr   := CLR_HRED
+        Else
+            cHead1 := cChave + "  -  APROVADO"
+            nClr   := CLR_GREEN
+        EndIf
+        cHead2 := "Executado em " + jRes['date'] + " " + jRes['time'];
+                + "  |  Duracao: " + AllTrim(Str(jRes['duration'], 12, 2)) + " s";
+                + "  |  " + cValToChar(jRes['suites']) + " suite(s)"
+    EndIf
+
+    // Aviso de XML incompleto: o corpo tem menos casos do que o raiz declara.
+    // Sem este aviso a tela mostra uma lista curta ao lado de um total correto,
+    // que foi como um run de 445 testes chegou a exibir so 127 casos sem que
+    // nada na tela indicasse a perda.
+    If jRes['truncated']
+        cHead3 := "ATENCAO: XML incompleto - " + cValToChar(Len(jRes['cases'])) + " de ";
+                + cValToChar(jRes['tests']) + " casos gravados no arquivo. Falhas do fim do run podem estar de fora."
+    ElseIf lCut
+        cHead3 := "Arquivo com " + cValToChar(Int(jRes['bytes'] / 1024)) + " KB: as abas XML/Copiar XML mostram so o inicio. A lista de Testes esta completa."
+    EndIf
+
+    // XML maior do que cabe numa string: mantem o arquivo no servidor por
+    // padrao, senao fechar a tela apagaria a unica copia integra do run.
+    If lCut
+        lKeepXml := .T.
+    EndIf
+
+    cResumo := buildResumo(jRes, cChave, cXmlPath)
+    cTestes := buildTestList(jRes)
+    If Empty(cTexto)
+        cTexto := "(nao foi possivel ler o XML carimbado - path: " + cXmlPath + ")"
+    EndIf
+
+    oFont  := TFont():New("Courier New", , -14, .F.)
+    oFontV := TFont():New("Tahoma", , -18, .T.)
+
+    oDlg := MsDialog():New(000, 000, 460, 900, "ProBat - Resultado do run", , , , , CLR_BLACK, CLR_WHITE, , , .T.)
+
+    // rodape fixo (fora das abas): checkbox de exclusao + acoes sempre acessiveis
+    oPnBot := TPanel():New(0, 0, "", oDlg, , .T., .F., , , 0, 038)
+    oPnBot:Align := CONTROL_ALIGN_BOTTOM
+    oChk := TCheckBox():New(010, 006, "Manter XML no servidor", {|u| lKeepXml := keepXmlGetSet(u, lKeepXml) }, oPnBot, 190, 016, , , , , , , , .T.)
+    TButton():New(007, 210, "Copiar XML", oPnBot, {|| CopyToClipBoard(cTexto) }, 110, 020, , , , .T.)
+    TButton():New(007, 326, "Fechar", oPnBot, {|| closeResults(oDlg, cXmlPath, lTela, lKeepXml) }, 090, 020, , , , .T.)
+
+    // topo fixo: chave + status (destaque colorido) e linha de contexto
+    oPnTop := TPanel():New(0, 0, "", oDlg, , .T., .F., , , 0, 060)
+    oPnTop:Align := CONTROL_ALIGN_TOP
+    TSay():New(006, 006, {|| cHead1 }, oPnTop, , oFontV, , , , .T., nClr, , 880, 020)
+    TSay():New(030, 006, {|| cHead2 }, oPnTop, , , , , , .T., , , 880, 012)
+    // 3a linha: so pinta quando ha aviso (vermelho p/ XML incompleto)
+    TSay():New(044, 006, {|| cHead3 }, oPnTop, , , , , , .T., CLR_HRED, , 880, 012)
+
+    // centro: abas Resumo / Testes / XML
+    oFolder := TFolder():New(0, 0, {"Resumo", "Testes", "XML"}, {}, oDlg, , , , .T., , 300, 150)
+    oFolder:Align := CONTROL_ALIGN_ALLCLIENT
+
+    oGet := TMultiGet():New(0, 0, {|| cResumo }, oFolder:aDialogs[1], 100, 100, oFont, , , , , .T.)
+    oGet:Align := CONTROL_ALIGN_ALLCLIENT
+    oGet:lReadOnly := .T.
+
+    oGet := TMultiGet():New(0, 0, {|| cTestes }, oFolder:aDialogs[2], 100, 100, oFont, , , , , .T.)
+    oGet:Align := CONTROL_ALIGN_ALLCLIENT
+    oGet:lReadOnly := .T.
+
+    oGet := TMultiGet():New(0, 0, {|| cTexto }, oFolder:aDialogs[3], 100, 100, oFont, , , , , .T.)
+    oGet:Align := CONTROL_ALIGN_ALLCLIENT
+    oGet:lReadOnly := .T.
+
+    oDlg:Activate(, , , .T.)
+Return .T.
+
+// Previa do XML para a aba XML: le linha a linha e para ao chegar no teto da
+// string, sinalizando o corte por referencia (lCut). Le do disco em streaming
+// justamente para nao depender de MemoRead, que devolveria no maximo 65.535
+// bytes de um arquivo maior sem avisar.
+Static Function xmlPreview(cPath as character, lCut as logical) as character
+    Local oFile := nil                as object
+    Local cOut  := ""                 as character
+    Local cLine := ""                 as character
+    Local cEol  := Chr(13) + Chr(10)  as character
+
+    lCut := .F.
+    If Empty(cPath) .Or. !File(cPath)
+        Return ""
+    EndIf
+
+    oFile := FWFileReader():New(cPath)
+    If !oFile:Open()
+        Return ""
+    EndIf
+    Do While oFile:HasLine()
+        cLine := oFile:GetLine()
+        If Len(cOut) + Len(cLine) + 2 > SHOW_XML_PREVIEW_MAX
+            lCut := .T.
+            Exit
+        EndIf
+        cOut += cLine + cEol
+    EndDo
+    oFile:Close()
+Return cOut
+
+// nome-base do path (sem diretorio), p/ exibicao compacta da chave/arquivo
+Static Function baseName(cPath as character) as character
+    Local cOut := cPath as character
+    Local nPos := 0     as numeric
+
+    cOut := StrTran(cOut, "\", "/")
+    nPos := RAt("/", cOut)
+    If nPos > 0
+        cOut := SubStr(cOut, nPos + 1)
+    EndIf
+Return cOut
+
+// aba Resumo: indicadores do run (paridade com o probat-viewer), texto
+// monoespacado com labels alinhados por PadR.
+Static Function buildResumo(jRes as json, cChave as character, cXmlPath as character) as character
+    Local cOut  := ""                 as character
+    Local cEol  := Chr(13) + Chr(10)  as character
+    Local cStat := ""                 as character
+    Local nRate := 0                  as numeric
+
+    If !jRes['parsed']
+        cOut := "Nao foi possivel ler o XML carimbado do run." + cEol
+        cOut += "Path: " + cXmlPath + cEol
+        cOut += "Verifique u_stampResults e o export dir (aba XML mostra o conteudo lido)."
+        Return cOut
+    EndIf
+
+    If jRes['failures'] > 0
+        cStat := "REPROVADO"
+    Else
+        cStat := "APROVADO"
+    EndIf
+    If jRes['tests'] > 0
+        nRate := Int((jRes['ok'] / jRes['tests']) * 100)
+    EndIf
+
+    cOut := PadR("Chave do run", 20, ".") + ": " + cChave + cEol
+    cOut += PadR("Status", 20, ".") + ": " + cStat + cEol
+    cOut += PadR("Data / hora", 20, ".") + ": " + jRes['date'] + " " + jRes['time'] + cEol
+    cOut += PadR("Duracao", 20, ".") + ": " + AllTrim(Str(jRes['duration'], 12, 2)) + " s" + cEol
+    cOut += PadR("Suites", 20, ".") + ": " + cValToChar(jRes['suites']) + cEol
+    cOut += PadR("Testes", 20, ".") + ": " + cValToChar(jRes['tests']) + cEol
+    cOut += PadR("Passou", 20, ".") + ": " + cValToChar(jRes['ok']) + cEol
+    cOut += PadR("Falhou", 20, ".") + ": " + cValToChar(jRes['failures']) + cEol
+    cOut += PadR("Pulados", 20, ".") + ": " + cValToChar(jRes['skipped']) + cEol
+    cOut += PadR("Taxa de aprovacao", 20, ".") + ": " + cValToChar(nRate) + "%" + cEol
+    // Casos no XML x Testes: divergencia denuncia XML cortado. Sao numeros de
+    // origens diferentes - Testes vem do raiz, Casos vem da contagem do corpo.
+    cOut += PadR("Casos no XML", 20, ".") + ": " + cValToChar(Len(jRes['cases']))
+    If jRes['truncated']
+        cOut += "   *** INCOMPLETO: o raiz declara " + cValToChar(jRes['tests']) + " ***"
+    EndIf
+    cOut += cEol
+    cOut += PadR("Tamanho", 20, ".") + ": " + cValToChar(jRes['bytes']) + " bytes" + cEol
+    cOut += PadR("Arquivo", 20, ".") + ": " + cXmlPath + cEol
+Return cOut
+
+// aba Testes: todos os casos com status ([OK]/[FALHA]) e o detalhe legivel
+// das falhas na linha seguinte.
+Static Function buildTestList(jRes as json) as character
+    Local cOut  := ""                 as character
+    Local cEol  := Chr(13) + Chr(10)  as character
+    Local aCase := {}                 as array
+    Local aFail := {}                 as array
+    Local jC    := nil                as json
+    Local nI    := 0                  as numeric
+
+    If !jRes['parsed']
+        Return "(sem dados - XML ilegivel)"
+    EndIf
+
+    aCase := jRes['cases']
+    If Len(aCase) == 0
+        Return "(nenhum testcase no XML)"
+    EndIf
+
+    // Falhas primeiro, antes da lista completa: e o que se procura ao abrir a
+    // tela, e assim elas nunca caem no corte da cauda de um run grande.
+    aFail := jRes['fails']
+    If Len(aFail) > 0
+        cOut += "=== FALHAS (" + cValToChar(Len(aFail)) + ") ===" + cEol
+        For nI := 1 To Len(aFail)
+            cOut += "[FALHA] " + aFail[nI]['classname'] + " :: " + aFail[nI]['method'] + cEol
+            If !Empty(aFail[nI]['detail'])
+                cOut += "        " + aFail[nI]['detail'] + cEol
+            EndIf
+        Next nI
+        cOut += cEol + "=== TODOS OS CASOS (" + cValToChar(Len(aCase)) + ") ===" + cEol
+    EndIf
+
+    For nI := 1 To Len(aCase)
+        // a lista tambem vive numa string (teto de 65.535): perto do limite,
+        // para e diz onde parou, em vez de sumir com a cauda em silencio.
+        If Len(cOut) > SHOW_XML_PREVIEW_MAX
+            cOut += cEol + "... lista cortada em " + cValToChar(nI - 1) + " de ";
+                 + cValToChar(Len(aCase)) + " casos (teto de 64KB da string do AdvPL)." + cEol
+            cOut += "Use o XML no servidor / o probat-viewer para ver o restante." + cEol
+            Exit
+        EndIf
+        jC := aCase[nI]
+        If jC['ok']
+            cOut += "[OK]    "
+        Else
+            cOut += "[FALHA] "
+        EndIf
+        cOut += jC['classname'] + " :: " + jC['method'] + cEol
+        If !jC['ok'] .And. !Empty(jC['detail'])
+            cOut += "        " + jC['detail'] + cEol
+        EndIf
+    Next nI
+Return cOut
+
+// getter/setter do bSetGet da TCheckBox "Manter XML no servidor". O framework
+// chama o bloco sem argumento p/ ler (uVal Nil, ValType "U") e com o novo estado
+// logico a cada clique (ValType "L"). oChk:lChecked NAO existe na classe TCheckBox
+// (validado no espelho TDN local) - por isso o bSetGet com variavel ligada. Sem
+// IIF/If() inline (CA4000): a decisao fica aqui com If/Else/EndIf; o codeblock so
+// encaminha (u, valor atual) e grava o retorno em lKeepXml.
+Static Function keepXmlGetSet(uVal as variant, lCur as logical) as logical
+    Local lRet := .F. as Logical
+
+    If ValType(uVal) == "L"
+        lRet := uVal
+    Else
+        lRet := lCur
+    EndIf
+Return lRet
+
+// fecha a tela; em modo interativo, apaga o XML carimbado (e o irmao _warning)
+// quando o usuario NAO marcou "Manter XML no servidor". O log so dispara quando
+// um FErase de fato ocorreu (arquivo ausente nao gera log enganoso).
+Static Function closeResults(oDlg as object, cXmlPath as character, lTela as logical, lKeep as logical)
+    Local cStem   := ""  as character
+    Local cWarn   := ""  as character
+    Local lErased := .F. as logical
+
+    If lTela .And. !lKeep
+        If File(cXmlPath)
+            FErase(cXmlPath)
+            lErased := .T.
+        EndIf
+        cStem := SubStr(cXmlPath, 1, Len(cXmlPath) - 4)
+        cWarn := cStem + "_warning.xml"
+        If File(cWarn)
+            FErase(cWarn)
+            lErased := .T.
+        EndIf
+        If lErased
+            FWLogMsg("INFO", , "showResults", FunName(), "", "0", "XML do run removido do servidor: " + cXmlPath, 0, 0)
+        EndIf
+    EndIf
+    oDlg:End()
+Return

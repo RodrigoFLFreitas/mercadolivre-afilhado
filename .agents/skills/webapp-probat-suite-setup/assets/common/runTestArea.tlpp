@@ -1,0 +1,69 @@
+#include 'tlpp-core.th'
+#include 'totvs.ch'
+
+// ============================================================================
+// Runner ProBat da area '<area>'. Testes puros (sem env/branch). Pipeline via
+// test.common.u_runProbatSuites (run + export POR SUITE + espera + stamp com
+// agregacao - o export unico do engine trunca a ~64KB em runs grandes), em modo
+// headless (sem FWMsgRun: runner input-less nao tem dialog previa instanciando
+// o tema do framework; a UI fica so na tela de veredito, com env em volta).
+// Sem discovery() manual: ambientes com descoberta automatica rejeitam a
+// chamada ("cannot be called in this discovery mode").
+//   U_runTest<Area>()                          // SmartClient "Programa inicial" ou console TDS
+// ============================================================================
+
+Static Function groupSuites() as array
+Return {"<area>_<suite>"}
+
+/*/{Protheus.doc} runTest<Area>
+Dispara o ProBat para as suites da area <area> e carimba o XML exportado.
+@type function
+@author <author>
+@since 24/06/2026
+@param cEmp, character, empresa p/ preparar o env da tela de resultado (default <emp>)
+@param cFil, character, filial p/ preparar o env da tela de resultado (default <fil>)
+@return logical, .T. quando executou; .F. se PROBAT ausente
+/*/
+User Function runTest<Area>(cEmp as character, cFil as character) as logical
+    Local jModule := nil                                   as json
+    Local aRun    := {}                                    as array
+    Local cNew    := ""                                    as character
+    Local lTela   := !IsBlind()                            as logical
+
+    Default cEmp := "<emp>"
+    Default cFil := "<fil>"
+
+    aRun := groupSuites()
+    If !tlpp.module('PROBAT', @jModule)
+        FWLogMsg("ERROR", , "runTest<Area>", FunName(), "", "0", "PROBAT nao instalado no ambiente", 0, 0)
+        Return .F.
+    EndIf
+
+    // pipeline compartilhado (export por suite + agregacao no stamp) em modo
+    // headless: sem FWMsgRun aqui - nenhuma dialog instanciou o tema do
+    // framework ainda nesta thread (contrato __cUserId; ver wrap abaixo).
+    // ENV ANTES DO RUN, nao depois. O ProtheusTheme e um singleton criado por
+    // quem primeiro instancia um MsApp / abre uma MsDialog, e o construtor le
+    // __cUserId. Essa variavel existe no INICIO da thread do WebApp e some ao
+    // longo do run do ProBat. Num runner input-less a 1a dialog e a do veredito,
+    // ja depois do run -> "variable does not exist __CUSERID" -> ERRORDIALOG
+    // ausente -> ERR0032, que MATA a sessao do WebApp. Verificado nas duas
+    // ordens (31/07/2026): com o RpcSetEnv depois do run ele estoura dentro do
+    // proprio RpcSetEnv (MsApp:New); sem RpcSetEnv nenhum, estoura no Activate
+    // do veredito. Abrindo o env aqui - com __cUserId ainda vivo - o tema fica
+    // em cache e a tela de veredito sobe limpa. (Runner com dialogo de
+    // parametros nao precisa disso: o u_paramDlg ja cria o tema antes do run.)
+    // Se as fixtures desta area abrirem env propria, feche este antes do run.
+    If lTela
+        RpcSetEnv(cEmp, cFil)
+    EndIf
+
+    cNew := test.common.u_runProbatSuites("<AREA>", aRun, nil, .F.)
+    If !Empty(cNew)
+        test.common.u_showResults(cNew, lTela)
+    EndIf
+    If lTela
+        RpcClearEnv()
+    EndIf
+    FWLogMsg("INFO", , "runTest<Area>", FunName(), "", "0", "ProBat <area> finalizado (" + cNew + ")", 0, 0)
+Return .T.

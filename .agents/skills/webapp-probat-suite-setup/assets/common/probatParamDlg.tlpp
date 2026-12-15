@@ -1,0 +1,285 @@
+#include 'tlpp-core.th'
+#include 'totvs.ch'
+
+namespace test.common
+
+// ============================================================================
+// Dialogo de parametros generico dos runners ProBat - substituto do ParamBox.
+//
+// Motivo: ParamBox chama xFilial() internamente e exige RpcSetEnv ANTES de
+// abrir (~5s de espera na frente do usuario). Este dialogo nao depende de env:
+// o runner abre o input imediatamente e so prepara o ambiente (RpcSetEnv)
+// depois da confirmacao.
+//
+// Aceita o MESMO array de definicao do ParamBox, nos formatos usados pelos
+// runners deste projeto:
+//   {1, cLabel, xInit, cPict, ...}    -> campo texto (MSGET)
+//   {2, cLabel, cInit, aItems, ...}   -> combo (MSCOMBOBOX; cInit deve ser
+//                                        membro de aItems)
+// Preenche aRet (por referencia) com 1 valor character por campo, na ordem.
+// Retorna .T. confirmado / .F. cancelado (aRet fica intocado no cancelamento).
+//
+// Maximo de 14 campos: o comando MSGET exige variavel LITERAL no VAR (o
+// preprocessador gera o bSetGet fechando sobre o nome), entao cada campo tem
+// um slot literal cV01..cV14. Runner com mais campos: quebrar em 2 dialogos.
+// ============================================================================
+
+#define PARAMDLG_MAX_CAMPOS 14
+
+/*/{Protheus.doc} paramDlg
+Abre o dialogo de parametros generico (drop-in do ParamBox para runners, sem
+dependencia de ambiente preparado). Ver contrato no cabecalho do arquivo.
+@type function
+@author <author>
+@since 14/07/2026
+@param aDefs, array, definicao dos campos no formato ParamBox (tipos 1 e 2)
+@param cTitle, character, titulo do dialogo
+@param aRet, array, referencia - recebe os valores confirmados (character)
+@return logical, .T. confirmado / .F. cancelado
+/*/
+User Function paramDlg(aDefs as array, cTitle as character, aRet as array) as logical
+    Local oDlg   := nil   as object
+    Local oG01   := nil   as object
+    Local oG02   := nil   as object
+    Local oG03   := nil   as object
+    Local oG04   := nil   as object
+    Local oG05   := nil   as object
+    Local oG06   := nil   as object
+    Local oG07   := nil   as object
+    Local oG08   := nil   as object
+    Local oG09   := nil   as object
+    Local oG10   := nil   as object
+    Local oG11   := nil   as object
+    Local oG12   := nil   as object
+    Local oG13   := nil   as object
+    Local oG14   := nil   as object
+    Local cV01   := ""    as character
+    Local cV02   := ""    as character
+    Local cV03   := ""    as character
+    Local cV04   := ""    as character
+    Local cV05   := ""    as character
+    Local cV06   := ""    as character
+    Local cV07   := ""    as character
+    Local cV08   := ""    as character
+    Local cV09   := ""    as character
+    Local cV10   := ""    as character
+    Local cV11   := ""    as character
+    Local cV12   := ""    as character
+    Local cV13   := ""    as character
+    Local cV14   := ""    as character
+    Local lConf  := .F.   as logical
+    Local nQtd   := 0     as numeric
+    Local nBtn   := 0     as numeric
+    Local nAlt   := 0     as numeric
+
+    Default aDefs  := {}
+    Default cTitle := "Parametros"
+    Default aRet   := {}
+
+    nQtd := Len(aDefs)
+    If nQtd <= 0 .Or. nQtd > PARAMDLG_MAX_CAMPOS
+        FWLogMsg("ERROR", , "paramDlg", FunName(), "", "0", "Quantidade de campos invalida: " + cValToChar(nQtd), 0, 0)
+        Return .F.
+    EndIf
+
+    // linhas: label em 8+(n-1)*16, campo em 6+(n-1)*16; botoes logo abaixo
+    nBtn := 6 + (nQtd * 16) + 10
+    nAlt := (2 * (nBtn + 13)) + 25
+
+    oDlg := MsDialog():New(000, 000, nAlt, 460, cTitle, , , , , CLR_BLACK, CLR_WHITE, , , .T.)
+
+    If nQtd >= 1
+        cV01 := iniVal(aDefs[1])
+        @ 008, 006 SAY (aDefs[1][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[1][1] == 2
+            @ 006, 100 MSCOMBOBOX oG01 VAR cV01 ITEMS (aDefs[1][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 006, 100 MSGET oG01 VAR cV01 PICTURE (aDefs[1][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 2
+        cV02 := iniVal(aDefs[2])
+        @ 024, 006 SAY (aDefs[2][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[2][1] == 2
+            @ 022, 100 MSCOMBOBOX oG02 VAR cV02 ITEMS (aDefs[2][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 022, 100 MSGET oG02 VAR cV02 PICTURE (aDefs[2][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 3
+        cV03 := iniVal(aDefs[3])
+        @ 040, 006 SAY (aDefs[3][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[3][1] == 2
+            @ 038, 100 MSCOMBOBOX oG03 VAR cV03 ITEMS (aDefs[3][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 038, 100 MSGET oG03 VAR cV03 PICTURE (aDefs[3][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 4
+        cV04 := iniVal(aDefs[4])
+        @ 056, 006 SAY (aDefs[4][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[4][1] == 2
+            @ 054, 100 MSCOMBOBOX oG04 VAR cV04 ITEMS (aDefs[4][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 054, 100 MSGET oG04 VAR cV04 PICTURE (aDefs[4][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 5
+        cV05 := iniVal(aDefs[5])
+        @ 072, 006 SAY (aDefs[5][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[5][1] == 2
+            @ 070, 100 MSCOMBOBOX oG05 VAR cV05 ITEMS (aDefs[5][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 070, 100 MSGET oG05 VAR cV05 PICTURE (aDefs[5][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 6
+        cV06 := iniVal(aDefs[6])
+        @ 088, 006 SAY (aDefs[6][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[6][1] == 2
+            @ 086, 100 MSCOMBOBOX oG06 VAR cV06 ITEMS (aDefs[6][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 086, 100 MSGET oG06 VAR cV06 PICTURE (aDefs[6][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 7
+        cV07 := iniVal(aDefs[7])
+        @ 104, 006 SAY (aDefs[7][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[7][1] == 2
+            @ 102, 100 MSCOMBOBOX oG07 VAR cV07 ITEMS (aDefs[7][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 102, 100 MSGET oG07 VAR cV07 PICTURE (aDefs[7][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 8
+        cV08 := iniVal(aDefs[8])
+        @ 120, 006 SAY (aDefs[8][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[8][1] == 2
+            @ 118, 100 MSCOMBOBOX oG08 VAR cV08 ITEMS (aDefs[8][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 118, 100 MSGET oG08 VAR cV08 PICTURE (aDefs[8][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 9
+        cV09 := iniVal(aDefs[9])
+        @ 136, 006 SAY (aDefs[9][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[9][1] == 2
+            @ 134, 100 MSCOMBOBOX oG09 VAR cV09 ITEMS (aDefs[9][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 134, 100 MSGET oG09 VAR cV09 PICTURE (aDefs[9][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 10
+        cV10 := iniVal(aDefs[10])
+        @ 152, 006 SAY (aDefs[10][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[10][1] == 2
+            @ 150, 100 MSCOMBOBOX oG10 VAR cV10 ITEMS (aDefs[10][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 150, 100 MSGET oG10 VAR cV10 PICTURE (aDefs[10][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 11
+        cV11 := iniVal(aDefs[11])
+        @ 168, 006 SAY (aDefs[11][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[11][1] == 2
+            @ 166, 100 MSCOMBOBOX oG11 VAR cV11 ITEMS (aDefs[11][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 166, 100 MSGET oG11 VAR cV11 PICTURE (aDefs[11][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 12
+        cV12 := iniVal(aDefs[12])
+        @ 184, 006 SAY (aDefs[12][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[12][1] == 2
+            @ 182, 100 MSCOMBOBOX oG12 VAR cV12 ITEMS (aDefs[12][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 182, 100 MSGET oG12 VAR cV12 PICTURE (aDefs[12][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 13
+        cV13 := iniVal(aDefs[13])
+        @ 200, 006 SAY (aDefs[13][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[13][1] == 2
+            @ 198, 100 MSCOMBOBOX oG13 VAR cV13 ITEMS (aDefs[13][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 198, 100 MSGET oG13 VAR cV13 PICTURE (aDefs[13][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+    If nQtd >= 14
+        cV14 := iniVal(aDefs[14])
+        @ 216, 006 SAY (aDefs[14][2]) SIZE 088, 009 OF oDlg PIXEL
+        If aDefs[14][1] == 2
+            @ 214, 100 MSCOMBOBOX oG14 VAR cV14 ITEMS (aDefs[14][4]) SIZE 120, 013 OF oDlg PIXEL
+        Else
+            @ 214, 100 MSGET oG14 VAR cV14 PICTURE (aDefs[14][4]) SIZE 120, 011 OF oDlg PIXEL
+        EndIf
+    EndIf
+
+    TButton():New(nBtn, 100, "Confirmar", oDlg, {|| lConf := .T., oDlg:End() }, 055, 013, , , , .T.)
+    TButton():New(nBtn, 165, "Cancelar",  oDlg, {|| oDlg:End() }, 055, 013, , , , .T.)
+
+    oDlg:Activate(, , , .T.)
+
+    If lConf
+        aSize(aRet, 0)
+        If nQtd >= 1
+            aAdd(aRet, cV01)
+        EndIf
+        If nQtd >= 2
+            aAdd(aRet, cV02)
+        EndIf
+        If nQtd >= 3
+            aAdd(aRet, cV03)
+        EndIf
+        If nQtd >= 4
+            aAdd(aRet, cV04)
+        EndIf
+        If nQtd >= 5
+            aAdd(aRet, cV05)
+        EndIf
+        If nQtd >= 6
+            aAdd(aRet, cV06)
+        EndIf
+        If nQtd >= 7
+            aAdd(aRet, cV07)
+        EndIf
+        If nQtd >= 8
+            aAdd(aRet, cV08)
+        EndIf
+        If nQtd >= 9
+            aAdd(aRet, cV09)
+        EndIf
+        If nQtd >= 10
+            aAdd(aRet, cV10)
+        EndIf
+        If nQtd >= 11
+            aAdd(aRet, cV11)
+        EndIf
+        If nQtd >= 12
+            aAdd(aRet, cV12)
+        EndIf
+        If nQtd >= 13
+            aAdd(aRet, cV13)
+        EndIf
+        If nQtd >= 14
+            aAdd(aRet, cV14)
+        EndIf
+    EndIf
+Return lConf
+
+/*/{Protheus.doc} iniVal
+Valor inicial (character) de um campo do dialogo a partir da definicao
+ParamBox: elemento 3, aceitando somente character (outros tipos viram "").
+@type function
+@author <author>
+@since 14/07/2026
+@param aDef, array, definicao de um campo (formato ParamBox)
+@return character, valor inicial do campo
+/*/
+Static Function iniVal(aDef as array) as character
+    Local cIni := "" as character
+
+    If Len(aDef) >= 3 .And. ValType(aDef[3]) == "C"
+        cIni := aDef[3]
+    EndIf
+Return cIni

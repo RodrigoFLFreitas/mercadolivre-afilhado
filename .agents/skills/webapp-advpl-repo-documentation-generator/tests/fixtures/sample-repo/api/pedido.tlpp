@@ -1,0 +1,8 @@
+#include "tlpp-rest.th"
+WSRESTFUL Pedido DESCRIPTION "servico rest de pedidos"
+
+@GET("/pedido")
+User Function GetPedido()
+    Local cParam := GetMV("MV_PEDIDO")
+    U_ProcessaPedido()
+Return cParam

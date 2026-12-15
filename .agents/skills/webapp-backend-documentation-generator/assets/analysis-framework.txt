@@ -1,0 +1,363 @@
+FRAMEWORK DE ANÁLISE ESTRUTURADA BACKEND
+========================================
+
+Usar este framework para explorar sistematicamente um repositório backend antes de criar documentação.
+
+---
+
+1. EXPLORAÇÃO INICIAL
+=====================
+
+[ ] Clonar/acessar repositório
+[ ] Ler README existente (se houver)
+[ ] Listar arquivo package.json (scripts, deps principais)
+[ ] Listar arquivo tsconfig.json
+[ ] Entender estrutura de pastas (src/, lib/, dist/, etc.)
+
+---
+
+2. IDENTIFICAR FRAMEWORK E STACK
+=================================
+
+[ ] Qual framework? (NestJS, Express, Fastify, Hapi, etc.)
+[ ] Versão do framework
+[ ] ORM utilizado (Prisma, TypeORM, Sequelize, Mongoose, etc.)
+[ ] Banco de dados (PostgreSQL, MySQL, MongoDB, custom, etc.)
+[ ] Runtime Node version
+[ ] Package manager (npm, yarn, pnpm)
+
+LOCAL: package.json, tsconfig.json, main.ts, Dockerfile
+
+---
+
+3. ANALISAR COMPONENTES NESTJS
+===============================
+
+### 3.1 Modules
+[ ] main.ts localizado e analisado
+[ ] AppModule identificado
+[ ] Listar todos os módulos principais
+[ ] Mapear imports de módulos
+
+ARQUIVO: src/main.ts, src/app.module.ts, src/{modulo}/{modulo}.module.ts
+
+### 3.2 Controllers
+[ ] Listar todos os controllers
+[ ] Rotas mapeadas (GET, POST, PUT, DELETE, etc.)
+[ ] Parâmetros de rota identificados
+[ ] Decoradores de autenticação/autorização
+
+ARQUIVO: src/{modulo}/{modulo}.controller.ts
+
+### 3.3 Services
+[ ] Listar serviços principais
+[ ] O que cada serviço faz
+[ ] Métodos públicos documentados
+[ ] Dependências injetadas em cada serviço
+
+ARQUIVO: src/{modulo}/{modulo}.service.ts
+
+### 3.4 DTOs
+[ ] DTOs para entrada de dados
+[ ] DTOs para saída de dados
+[ ] Validações em DTOs (class-validator)
+[ ] Decoradores customizados
+
+ARQUIVO: src/{modulo}/dto/*.ts
+
+### 3.5 Entities/Models
+[ ] Todas as entities listadas
+[ ] Relacionamentos entre entities
+[ ] Decoradores (ORM específico)
+[ ] Restrições (unique, index, etc.)
+
+ARQUIVO: src/{modulo}/{modulo}.entity.ts ou en Prisma schema
+
+### 3.6 Guards
+[ ] Guard de autenticação identificado
+[ ] Guards de autorização
+[ ] Implementação de canActivate()
+
+ARQUIVO: src/guards/*.ts, src/auth/guards/*.ts
+
+### 3.7 Pipes
+[ ] Pipes de validação
+[ ] Pipes customizados
+[ ] Transform pipes
+
+ARQUIVO: src/pipes/*.ts
+
+### 3.8 Interceptors
+[ ] Logging interceptor
+[ ] Transform interceptor
+[ ] Error handling interceptor
+
+ARQUIVO: src/interceptors/*.ts
+
+### 3.9 Exception Filters
+[ ] Global exception filter
+[ ] Tratamento de erros customizado
+[ ] Status codes padronizados
+
+ARQUIVO: src/filters/*.ts
+
+### 3.10 Middleware
+[ ] Middleware customizado
+[ ] Rate limiting
+[ ] Request/response logging
+
+ARQUIVO: src/middleware/*.ts
+
+---
+
+4. ANÁLISE DE SEGURANÇA
+=======================
+
+### 4.1 Autenticação
+[ ] Tipo: JWT / OAuth / Session / Bearer
+[ ] Como é emitido o token?
+[ ] Onde é armazenado o secret?
+[ ] Expiração definida?
+
+ARQUIVO: src/auth/auth.service.ts, jwt configuration
+
+### 4.2 Autorização
+[ ] RBAC roles definidas
+[ ] Permissões por role
+[ ] Como é checado acesso?
+
+ARQUIVO: src/auth/guards/roles.guard.ts, decorators
+
+### 4.3 Validação de Input
+[ ] Está validado na camada DTO?
+[ ] Há sanitização?
+[ ] Rate limiting?
+
+ARQUIVO: src/{modulo}/dto/create-*.dto.ts
+
+### 4.4 Dados Sensíveis
+[ ] Senhas hasheadas?
+[ ] Secrets em .env?
+[ ] Logging de dados sensíveis?
+
+ARQUIVO: .env, .env.example, {modulo}.service.ts
+
+---
+
+5. ANÁLISE DO BANCO DE DADOS
+=============================
+
+### 5.1 ORM Configuration
+[ ] Arquivo de configuração do ORM
+[ ] Connection string
+[ ] Connection pooling
+
+ARQUIVO: typeorm.config.ts, prisma.schema, sequelize.config.js
+
+### 5.2 Migrations
+[ ] Pasta de migrations localizada
+[ ] Nomes de migrations
+[ ] Como executar
+
+ARQUIVO: db/migrations/, prisma/migrations/, typeorm migrations/
+
+### 5.3 Seeds
+[ ] Arquivo de seed existente?
+[ ] Dados iniciais
+[ ] Como executar
+
+ARQUIVO: db/seeds/, prisma/seed.ts
+
+### 5.4 Relationships
+[ ] One-to-Many mapeado
+[ ] Many-to-Many mapeado
+[ ] Foreign keys
+
+ARQUIVO: entities, schema, models
+
+---
+
+6. ANÁLISE DE APIS E DOCUMENTAÇÃO
+==================================
+
+### 6.1 Swagger/OpenAPI
+[ ] Swagger está configurado?
+[ ] Rota do Swagger
+[ ] Está documentando controllers?
+
+ARQUIVO: main.ts setup, controller decorators
+
+### 6.2 Versionamento
+[ ] APIs versionadas?
+[ ] Estratégia de versioning
+
+ARQUIVO: src/v1/, src/v2/, ou controller routes
+
+### 6.3 Error Responses
+[ ] Formato padrão de erro
+[ ] Mensagens de erro
+[ ] Status codes
+
+ARQUIVO: src/filters/http-exception.filter.ts
+
+---
+
+7. INFRAESTRUTURA ADICIONAL
+===========================
+
+### 7.1 Cache
+[ ] Redis ou outro?
+[ ] Como é configurado?
+[ ] TTL padrão?
+
+ARQUIVO: src/cache/, config, services
+
+### 7.2 Filas/Jobs
+[ ] Bull / RabbitMQ / outro?
+[ ] Jobs identificados
+[ ] Retry logic
+
+ARQUIVO: src/queues/, src/jobs/
+
+### 7.3 Eventos
+[ ] Event emitter ou outro sistema?
+[ ] Eventos principais
+
+ARQUIVO: src/events/
+
+### 7.4 WebSockets
+[ ] Socket.io configurado?
+[ ] Namespaces e eventos
+
+ARQUIVO: src/websocket/, src/gateway/
+
+---
+
+8. OBSERVABILIDADE
+===================
+
+### 8.1 Logging
+[ ] Logger utilizado (winston, pino, bunyan, etc.)
+[ ] Níveis de log
+[ ] Formato de log
+
+ARQUIVO: src/logger/, src/common/logger
+
+### 8.2 Monitoring
+[ ] Prometheus / DataDog / etc.
+[ ] Métricas coletadas
+
+ARQUIVO: src/metrics/, monitoring services
+
+### 8.3 Error Tracking
+[ ] Sentry ou outro?
+
+ARQUIVO: main.ts, package.json
+
+---
+
+9. DEVOPS
+========
+
+### 9.1 Docker
+[ ] Dockerfile existe?
+[ ] Docker-compose existe?
+[ ] Multi-stage build?
+
+ARQUIVO: Dockerfile, docker-compose.yml
+
+### 9.2 CI/CD
+[ ] GitHub Actions / GitLab CI / outro?
+[ ] Testes no CI?
+[ ] Deploy automatizado?
+
+ARQUIVO: .github/workflows/, .gitlab-ci.yml
+
+### 9.3 Environment Management
+[ ] .env.example existe?
+[ ] Validação de env vars?
+
+ARQUIVO: .env.example, src/config/
+
+---
+
+10. TESTES
+==========
+
+### 10.1 Unit Tests
+[ ] Existem?
+[ ] Framework (Jest, Mocha, etc.)
+[ ] Coverage adequado?
+
+ARQUIVO: src/**/*.spec.ts, test/
+
+### 10.2 Integration Tests
+[ ] Existem?
+[ ] Banco de dados de teste?
+
+ARQUIVO: test/integration/
+
+### 10.3 E2E Tests
+[ ] Existem?
+[ ] Framework (Cypress, Playwright, SuperTest, etc.)
+
+ARQUIVO: test/e2e/, e2e/
+
+---
+
+11. MONOREPO (SE APLICÁVEL)
+============================
+
+[ ] É um monorepo?
+[ ] Tool (npm workspaces, Yarn, Pnpm, Nx, Lerna)?
+[ ] Packages/apps separados
+[ ] Dependências
+
+ARQUIVO: package.json (workspaces), nx.json, lerna.json
+
+---
+
+12. CONFIGURAÇÃO DE APP
+=======================
+
+[ ] main.ts - setup global analisado
+[ ] AppModule - dependências analisadas
+[ ] tsconfig.json - paths analisados
+[ ] package.json - scripts analisados
+[ ] .env.example - variáveis listadas
+
+ARQUIVO: main.ts, app.module.ts, tsconfig.json, package.json
+
+---
+
+CHECKLIST DE CONCLUSÃO
+======================
+
+[ ] Componentes NestJS mapeados
+[ ] Banco de dados compreendido
+[ ] Autenticação/autorização documentada
+[ ] APIs identificadas
+[ ] Infraestrutura adicional mapeada
+[ ] DevOps identificado
+[ ] Testes mapeados
+[ ] Sem "ifs", "elses" ou suposições
+
+PRÓXIMO PASSO: Criar PLANO DE DOCUMENTAÇÃO com base em achados
+
+---
+
+SAÍDA ESPERADA
+==============
+
+Após completar este framework, ter:
+
+[ ] Lista de módulos NestJS
+[ ] Stack tecnológico identificado
+[ ] Estrutura de banco de dados
+[ ] Endpoints/Controllers listados
+[ ] Segurança documentada
+[ ] Infraestrutura adicional mapeada
+[ ] Padrão de erro padronizado
+[ ] Configuração de ambiente
+
+PRONTO PARA: Gerar PLANO DE DOCUMENTAÇÃO

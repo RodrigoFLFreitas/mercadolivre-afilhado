@@ -1,0 +1,653 @@
+#include 'tlpp-core.th'
+#include 'totvs.ch'
+
+namespace test.common
+
+// ============================================================================
+// Helper compartilhado: carimba o resultado que o ProBat acabou de exportar
+// com um nome unico por execucao -> <cKey>_<YYYYMMDD>-<HHMMSS>.xml.
+//
+// DOIS caminhos:
+// 1) PARCIAIS POR SUITE (pipeline u_runProbatSuites): o export unico do engine
+//    trunca o corpo a ~64KB, entao o pipeline exporta cada suite num XML
+//    parcial <cKey>_part<NN>.xml. Havendo parciais, este helper AGREGA todos
+//    num unico documento (u_mergeProbatXml: totais do raiz somados, corpos
+//    concatenados, chaves custom parciais normalizadas p/ a chave do run),
+//    injeta <runParameters>, grava o carimbado e apaga os parciais (warnings
+//    parciais sao consolidados num unico _warning carimbado).
+// 2) LEGADO (export unico direto): localiza o XML recem-gravado por data de
+//    modificacao, confirma pelo conteudo (custom="<cKey>") e renomeia. O irmao
+//    _warning.xml (quando existe) recebe o mesmo carimbo.
+//
+// Chamado pelos runners/pipeline ao fim do run.
+// Falha de rename/gravacao apenas loga WARN; nunca derruba o run.
+// ============================================================================
+
+// vazio = rootpath. Se o .ini exportar para uma subpasta, passe cDir (com "\" no fim).
+#define STAMP_DIR_DEFAULT ""
+// limita os arquivos lidos na varredura: o export recem-gravado e sempre o mais recente,
+// entao basta checar os N mais novos (evita ler todo o rootpath no caminho sem match).
+#define STAMP_MAX_SCAN 20
+// teto do buffer usado para achar a tag de abertura do raiz de um parcial: a
+// tag real cabe numa linha; a folga cobre um raiz quebrado em varias linhas sem
+// deixar o buffer crescer num arquivo que nao tem raiz nenhum.
+#define MERGE_ROOT_BUF_MAX 8192
+
+/*/{Protheus.doc} stampResults
+Carimba o resultado do run como <cKey>_<YYYYMMDD>-<HHMMSS>.xml. Se existem
+parciais por suite (<cKey>_part*.xml, gerados pelo pipeline p/ contornar o
+limite ~64KB do export do engine), agrega todos num unico XML integro
+(u_mergeProbatXml) com <runParameters> injetado e apaga os parciais. Sem
+parciais (export unico legado): procura o *.xml mais recente em cDir, confirma
+o conteudo pela tag custom (igual ao cKey do run) e renomeia (e o irmao
+_warning, se houver). A varredura ignora arquivos *_warning.xml (tratados junto
+com o principal). Sinal forte de confirmacao: a tag custom; o date/time/ended
+do XML corroboram a recencia.
+@type function
+@author <author>
+@since 18/06/2026
+@param cKey, character, chave do run (custom) usada para confirmar o arquivo
+@param cDir, character, diretorio de export (default rootpath; passe a subpasta com "\" se o .ini exportar para outra)
+@param jParams, json, parametros do run a gravar em <runParameters> (omitido -> so renomeia)
+@return character, novo nome do arquivo carimbado, ou "" se nada foi renomeado
+/*/
+User Function stampResults(cKey as character, cDir as character, jParams as json) as character
+    Local aFiles := {}    as array
+    Local cNew   := ""    as character
+    Local cBlock := ""    as character
+    Local lWrote := .F.    as logical
+    Local cTS    := ""    as character
+    Local cOrig  := ""    as character
+    Local cXml   := ""    as character
+    Local cStem  := ""    as character
+    Local cWarn  := ""    as character
+    Local nI     := 0     as numeric
+    Local nRead  := 0     as numeric
+    Local lFound := .F.    as logical
+
+    Default cKey    := ""
+    Default cDir    := STAMP_DIR_DEFAULT
+    Default jParams := nil
+
+    If Empty(cKey)
+        FWLogMsg("WARN", , "stampResults", FunName(), "", "0", "cKey vazio; nada a carimbar", 0, 0)
+        Return ""
+    EndIf
+
+    cTS := DToS(Date()) + "-" + StrTran(Time(), ":", "")
+
+    // caminho novo: parciais por suite gerados pelo pipeline -> agrega e carimba
+    aFiles := listParts(cKey, cDir)
+    If Len(aFiles) > 0
+        Return stampParts(cKey, cDir, aFiles, jParams, cTS)
+    EndIf
+
+    // caminho legado: export unico direto -> localiza por recencia e renomeia
+    aFiles := Directory(cDir + "*.xml")
+    If Len(aFiles) == 0
+        FWLogMsg("WARN", , "stampResults", FunName(), "", "0", "Nenhum XML encontrado em export dir", 0, 0)
+        Return ""
+    EndIf
+
+    // mais recente primeiro (data + hora de modificacao)
+    aSort(aFiles, , , {|x, y| DToS(x[3]) + x[4] > DToS(y[3]) + y[4] })
+
+    // varre do mais novo p/ o mais antigo; carimba o 1o cujo conteudo tem custom="<cKey>"
+    For nI := 1 To Len(aFiles)
+        cOrig := aFiles[nI][1]
+        If "_warning.xml" $ Lower(cOrig)               // warning trata junto com o principal
+            Loop
+        EndIf
+        If nRead >= STAMP_MAX_SCAN                      // varre so os N mais recentes (perf)
+            Exit
+        EndIf
+        nRead++
+        cXml := MemoRead(cDir + cOrig)
+        If ('custom="' + AllTrim(cKey) + '"') $ cXml
+            cNew   := AllTrim(cKey) + "_" + cTS + ".xml"
+            cBlock := test.common.u_buildRunParamsXml(jParams)
+            lWrote := .F.
+            If !Empty(cBlock)
+                // com params: grava o XML enriquecido no nome carimbado e apaga o original
+                cXml := test.common.u_injectRunParams(cXml, cBlock)
+                If MemoWrite(cDir + cNew, cXml)
+                    FErase(cDir + cOrig)
+                    lWrote := .T.
+                Else
+                    FWLogMsg("WARN", , "stampResults", FunName(), "", "0", "Falha ao gravar XML com params: " + cOrig, 0, 0)
+                EndIf
+            EndIf
+            If !lWrote
+                // sem params (ou falha na gravacao): caminho original por rename
+                If FRename(cDir + cOrig, cDir + cNew) != 0
+                    FWLogMsg("WARN", , "stampResults", FunName(), "", "0", "Falha ao renomear " + cOrig, 0, 0)
+                    cNew := ""
+                EndIf
+            EndIf
+            If !Empty(cNew)
+                lFound := .T.
+                cStem := SubStr(cOrig, 1, Len(cOrig) - 4)   // nome sem ".xml"
+                cWarn := cStem + "_warning.xml"
+                If File(cDir + cWarn)                       // irmao _warning -> mesmo carimbo (sem params)
+                    FRename(cDir + cWarn, cDir + AllTrim(cKey) + "_" + cTS + "_warning.xml")
+                EndIf
+                FWLogMsg("INFO", , "stampResults", FunName(), "", "0", "XML carimbado: " + cNew, 0, 0)
+            EndIf
+            Exit
+        EndIf
+    Next nI
+
+    If !lFound
+        FWLogMsg("WARN", , "stampResults", FunName(), "", "0", "Nenhum XML com custom=" + AllTrim(cKey), 0, 0)
+    EndIf
+Return cNew
+
+// lista os XML parciais <cKey>_part*.xml (sem os _warning), ordenados por nome
+// (NN zero-padded no pipeline: ordem lexica = ordem das suites do run)
+Static Function listParts(cKey as character, cDir as character) as array
+    Local aAll := {} as array
+    Local aOut := {} as array
+    Local nI   := 0  as numeric
+
+    aAll := Directory(cDir + AllTrim(cKey) + "_part*.xml")
+    For nI := 1 To Len(aAll)
+        If !("_warning.xml" $ Lower(aAll[nI][1]))
+            aAdd(aOut, aAll[nI][1])
+        EndIf
+    Next nI
+    aSort(aOut)
+Return aOut
+
+// agrega os parciais num unico documento carimbado: merge (totais somados,
+// corpos concatenados, customs normalizados), injecao de <runParameters>,
+// gravacao de <cKey>_<TS>.xml, consolidacao dos _warning parciais e limpeza.
+// Retorna o nome final ou "" em falha (log WARN; nunca derruba o run).
+Static Function stampParts(cKey as character, cDir as character, aParts as array, jParams as json, cTS as character) as character
+    Local cNew   := "" as character
+    Local cBlock := "" as character
+    Local nI     := 0  as numeric
+
+    cBlock := test.common.u_buildRunParamsXml(jParams)
+    cNew   := AllTrim(cKey) + "_" + cTS + ".xml"
+
+    // Agregacao em STREAMING nas DUAS pontas (nao via u_mergeProbatXml): tanto
+    // o agregado quanto um parcial de suite grande passam de 65.535 bytes, que
+    // e o teto do tipo character do AdvPL - montar o documento numa string (ou
+    // ler o parcial com MemoRead) cortava a cauda em silencio, com os totais do
+    // raiz certos e o corpo pela metade. Lendo e gravando linha a linha nenhuma
+    // string encosta no teto e o XML sai integro.
+    If !mergeToFile(cDir, aParts, AllTrim(cKey), cDir + cNew, cBlock)
+        FWLogMsg("WARN", , "stampResults", FunName(), "", "0", "Falha ao agregar/gravar XML: " + cNew + " (key " + AllTrim(cKey) + ")", 0, 0)
+        Return ""
+    EndIf
+
+    stampPartWarns(cKey, cDir, aParts, cTS)
+    For nI := 1 To Len(aParts)
+        FErase(cDir + aParts[nI])
+    Next nI
+    FWLogMsg("INFO", , "stampResults", FunName(), "", "0", "XML agregado carimbado: " + cNew + " (" + cValToChar(Len(aParts)) + " parcial/is)", 0, 0)
+Return cNew
+
+// Agrega os parciais gravando direto no arquivo final, sem nunca materializar
+// um documento inteiro em memoria. Passe 1: le APENAS a tag raiz de cada
+// parcial e soma os totais, guardando cabecalho + raiz do 1o. Passe 2: escreve
+// o raiz com os totais somados, repassa o corpo de cada parcial linha a linha
+// (customs parciais normalizados), o bloco de parametros e o fechamento.
+//
+// LEITURA EM STREAMING (FWFileReader), nunca MemoRead: um parcial e UMA suite e
+// o export emite um <testcase> por ASSERT (~500 bytes cada), entao uma suite
+// com mais de ~120 asserts ja passa dos 65.535 bytes do tipo character. Uma
+// versao anterior lia o parcial inteiro com MemoRead assumindo que "cada um
+// cabe folgado numa string" - a premissa era falsa e a cauda do parcial sumia
+// em silencio: os totais do raiz (primeiros bytes) continuavam certos e o corpo
+// vinha pela metade (run de 1131 asserts carimbado com 552 casos, 13/08/2026).
+// Mesma semantica do u_mergeProbatXml, que segue existindo para o caminho
+// legado e para os testes puros. Retorna .F. em qualquer falha (o chamador loga).
+Static Function mergeToFile(cDir as character, aParts as array, cKey as character, cOut as character, cBlock as character) as logical
+    Local aOk    := {}                as array
+    Local oW     := nil               as object
+    Local cTag   := ""                as character
+    Local cHead  := ""                as character
+    Local cHeadN := ""                as character
+    Local cRoot  := ""                as character
+    Local cEol   := Chr(13) + Chr(10) as character
+    Local lFirst := .T.               as logical
+    Local nT     := 0                 as numeric
+    Local nO     := 0                 as numeric
+    Local nF     := 0                 as numeric
+    Local nS     := 0                 as numeric
+    Local nI     := 0                 as numeric
+
+    For nI := 1 To Len(aParts)
+        cTag := readRootTag(cDir + aParts[nI], @cHeadN)
+        If Empty(cTag)
+            Loop
+        EndIf
+        aAdd(aOk, aParts[nI])
+        nT += attrGetN(cTag, "tests")
+        nO += attrGetN(cTag, "ok")
+        nF += attrGetN(cTag, "failures")
+        nS += attrGetN(cTag, "skipped")
+        If lFirst
+            cHead  := cHeadN
+            cRoot  := cTag
+            lFirst := .F.
+        EndIf
+    Next nI
+
+    If Len(aOk) == 0
+        Return .F.
+    EndIf
+
+    cRoot := attrSetN(cRoot, "tests", nT)
+    cRoot := attrSetN(cRoot, "ok", nO)
+    cRoot := attrSetN(cRoot, "failures", nF)
+    cRoot := attrSetN(cRoot, "skipped", nS)
+
+    // apaga antes de criar: o 2o parametro do FWFileWriter varia entre os
+    // fontes padrao, entao nao dependemos da semantica de append/trunca dele.
+    FErase(cOut)
+    oW := FWFileWriter():New(cOut, .T.)
+    If !oW:Create()
+        Return .F.
+    EndIf
+
+    oW:Write(cHead + cRoot + cEol)
+    For nI := 1 To Len(aOk)
+        If !copyBody(oW, cDir + aOk[nI], cKey)
+            FWLogMsg("WARN", , "stampResults", FunName(), "", "0", "Falha ao ler corpo do parcial " + aOk[nI] + "; casos ausentes do agregado", 0, 0)
+        EndIf
+    Next nI
+    If !Empty(cBlock)
+        oW:Write(cBlock)
+    EndIf
+    oW:Write("</testsuites>")
+    oW:Close()
+Return .T.
+
+// Le do parcial apenas a tag de abertura do raiz <testsuites ...>, sem carregar
+// o arquivo (que pode passar do teto de 65.535 bytes do tipo character). Devolve
+// tambem, por referencia, tudo o que vem antes dela - a declaracao <?xml?>, que
+// o agregado preserva. Acumula linhas ate fechar a tag, com teto de buffer para
+// nao crescer sem limite num arquivo sem raiz. Raiz ausente -> "".
+Static Function readRootTag(cPath as character, cHead as character) as character
+    Local oR   := nil as object
+    Local cBuf := ""  as character
+    Local cTag := ""  as character
+    Local nPos := 0   as numeric
+    Local nEnd := 0   as numeric
+
+    cHead := ""
+    oR := FWFileReader():New(cPath)
+    If !oR:Open()
+        Return ""
+    EndIf
+    Do While oR:HasLine() .And. Len(cBuf) < MERGE_ROOT_BUF_MAX
+        cBuf += oR:GetLine()
+        // antes do raiz segue acumulando: o que vem antes dele e o cabecalho
+        // (declaracao <?xml?>), que o agregado precisa preservar
+        nPos := At("<testsuites", cBuf)
+        If nPos == 0
+            Loop
+        EndIf
+        nEnd := At(">", SubStr(cBuf, nPos))
+        If nEnd == 0
+            Loop                  // raiz quebrado em varias linhas: acumula mais
+        EndIf
+        cHead := SubStr(cBuf, 1, nPos - 1)
+        cTag  := SubStr(cBuf, nPos, nEnd)
+        Exit
+    EndDo
+    oR:Close()
+Return cTag
+
+// Repassa o corpo do parcial (o que fica entre a tag de abertura do raiz e o
+// </testsuites>) direto para o writer do agregado, linha a linha e normalizando
+// os customs parciais. Streaming puro: so uma linha por vez fica em memoria,
+// entao parcial de qualquer tamanho chega inteiro ao agregado. Equivale ao
+// innerBody + normCustom da versao em string. Falha ao abrir -> .F.
+Static Function copyBody(oW as object, cPath as character, cKey as character) as logical
+    Local oR    := nil               as object
+    Local cLine := ""                as character
+    Local cBuf  := ""                as character
+    Local cEol  := Chr(13) + Chr(10) as character
+    Local lBody := .F.               as logical
+    Local nPos  := 0                 as numeric
+    Local nEnd  := 0                 as numeric
+
+    oR := FWFileReader():New(cPath)
+    If !oR:Open()
+        Return .F.
+    EndIf
+    Do While oR:HasLine()
+        cLine := oR:GetLine()
+
+        // ainda no cabecalho: o corpo comeca depois do '>' da tag do raiz
+        If !lBody
+            cBuf += cLine
+            nPos := At("<testsuites", cBuf)
+            If nPos == 0
+                cBuf := ""
+                Loop
+            EndIf
+            nEnd := At(">", SubStr(cBuf, nPos))
+            If nEnd == 0
+                Loop
+            EndIf
+            lBody := .T.
+            cLine := SubStr(cBuf, nPos + nEnd)   // resto da linha ja e corpo
+            cBuf  := ""
+        EndIf
+
+        // fechamento do raiz do parcial: o agregado tem o seu proprio no fim
+        If "</testsuites>" $ cLine
+            cLine := SubStr(cLine, 1, At("</testsuites>", cLine) - 1)
+            If !Empty(cLine)
+                oW:Write(normCustom(cLine, cKey) + cEol)
+            EndIf
+            Exit
+        EndIf
+
+        If !Empty(cLine)
+            oW:Write(normCustom(cLine, cKey) + cEol)
+        EndIf
+    EndDo
+    oR:Close()
+Return .T.
+
+// consolida os _warning dos parciais num unico <cKey>_<TS>_warning.xml
+// (concatenacao com separador comentado; arquivo informativo, o veredito e o
+// viewer nao o consomem) e apaga os _warning parciais. Sem warnings, nada grava.
+// Tambem em streaming (FWFileReader -> FWFileWriter) pelo mesmo motivo do
+// mergeToFile: nem o warning de um parcial nem a soma deles cabe garantidamente
+// nos 65.535 bytes de uma string.
+Static Function stampPartWarns(cKey as character, cDir as character, aParts as array, cTS as character)
+    Local oW   := nil                as object
+    Local cWrn := ""                 as character
+    Local cEol := Chr(13) + Chr(10)  as character
+    Local nI   := 0                  as numeric
+
+    For nI := 1 To Len(aParts)
+        cWrn := SubStr(aParts[nI], 1, Len(aParts[nI]) - 4) + "_warning.xml"
+        If !File(cDir + cWrn)
+            Loop
+        EndIf
+        // so cria o arquivo final quando existe pelo menos um warning
+        If oW == nil
+            FErase(cDir + AllTrim(cKey) + "_" + cTS + "_warning.xml")
+            oW := FWFileWriter():New(cDir + AllTrim(cKey) + "_" + cTS + "_warning.xml", .T.)
+            If !oW:Create()
+                FWLogMsg("WARN", , "stampResults", FunName(), "", "0", "Falha ao criar warning consolidado do run " + AllTrim(cKey), 0, 0)
+                Return
+            EndIf
+        Else
+            oW:Write(cEol + "<!-- " + cWrn + " -->" + cEol)
+        EndIf
+        copyFile(oW, cDir + cWrn)
+        FErase(cDir + cWrn)
+    Next nI
+    If oW != nil
+        oW:Close()
+    EndIf
+Return
+
+// copia o conteudo de um arquivo para um writer ja aberto, linha a linha
+// (nenhuma string inteira em memoria). Arquivo ilegivel -> no-op.
+Static Function copyFile(oW as object, cPath as character)
+    Local oR   := nil               as object
+    Local cEol := Chr(13) + Chr(10) as character
+
+    oR := FWFileReader():New(cPath)
+    If !oR:Open()
+        Return
+    EndIf
+    Do While oR:HasLine()
+        oW:Write(oR:GetLine() + cEol)
+    EndDo
+    oR:Close()
+Return
+
+/*/{Protheus.doc} mergeProbatXml
+Agrega N conteudos de XML JUnit do ProBat (um por suite, exportados pelo
+pipeline por suite) num unico documento: raiz do primeiro parcial com os totais
+(tests/ok/failures/skipped) somados sobre todos, corpos concatenados na ordem do
+array e um unico </testsuites> no fim. Normaliza as chaves custom parciais
+(custom="<cKey>-S<n>") para custom="<cKey>", de modo que veredito e viewer veem
+uma chave unica de run. Funcao pura (sem IO), testavel; parciais vazios ou sem
+<testsuites> sao ignorados; nenhum parcial valido -> "".
+@type function
+@author <author>
+@since 17/07/2026
+@param aXml, array, conteudos XML parciais na ordem das suites
+@param cKey, character, chave-base do run (normalizacao dos customs parciais)
+@return character, XML agregado, ou "" se nenhum parcial valido
+/*/
+User Function mergeProbatXml(aXml as array, cKey as character) as character
+    Local aOk   := {} as array
+    Local cBase := "" as character
+    Local cHead := "" as character
+    Local cRoot := "" as character
+    Local cBody := "" as character
+    Local cOut  := "" as character
+    Local nT    := 0  as numeric
+    Local nO    := 0  as numeric
+    Local nF    := 0  as numeric
+    Local nS    := 0  as numeric
+    Local nI    := 0  as numeric
+    Local nPos  := 0  as numeric
+    Local nEnd  := 0  as numeric
+
+    Default aXml := {}
+    Default cKey := ""
+
+    For nI := 1 To Len(aXml)
+        If At("<testsuites", aXml[nI]) > 0
+            aAdd(aOk, aXml[nI])
+        EndIf
+    Next nI
+    If Len(aOk) == 0
+        Return ""
+    EndIf
+
+    // raiz do primeiro parcial preserva declaracao <?xml?> e atributos extras
+    // (name, date, time do inicio do run); so os totais sao reescritos
+    cBase := aOk[1]
+    nPos  := At("<testsuites", cBase)
+    nEnd  := At(">", SubStr(cBase, nPos))
+    cHead := SubStr(cBase, 1, nPos - 1)
+    cRoot := SubStr(cBase, nPos, nEnd)
+
+    For nI := 1 To Len(aOk)
+        nT += attrGetN(rootTag(aOk[nI]), "tests")
+        nO += attrGetN(rootTag(aOk[nI]), "ok")
+        nF += attrGetN(rootTag(aOk[nI]), "failures")
+        nS += attrGetN(rootTag(aOk[nI]), "skipped")
+        cBody += innerBody(aOk[nI])
+    Next nI
+
+    cRoot := attrSetN(cRoot, "tests", nT)
+    cRoot := attrSetN(cRoot, "ok", nO)
+    cRoot := attrSetN(cRoot, "failures", nF)
+    cRoot := attrSetN(cRoot, "skipped", nS)
+
+    cOut := cHead + cRoot + cBody + "</testsuites>"
+    cOut := normCustom(cOut, AllTrim(cKey))
+Return cOut
+
+// tag de abertura do raiz <testsuites ...> (ate o primeiro '>' inclusive)
+Static Function rootTag(cXml as character) as character
+    Local nPos := 0 as numeric
+    Local nEnd := 0 as numeric
+
+    nPos := At("<testsuites", cXml)
+    If nPos == 0
+        Return ""
+    EndIf
+    nEnd := At(">", SubStr(cXml, nPos))
+Return SubStr(cXml, nPos, nEnd)
+
+// corpo do documento: do fim da tag de abertura do raiz ate antes do
+// </testsuites> (ausente -> ate o fim, defensivo p/ parcial mal-formado)
+Static Function innerBody(cXml as character) as character
+    Local nPos   := 0 as numeric
+    Local nStart := 0 as numeric
+    Local nClose := 0 as numeric
+
+    nPos := At("<testsuites", cXml)
+    If nPos == 0
+        Return ""
+    EndIf
+    nStart := nPos + At(">", SubStr(cXml, nPos))
+    nClose := RAt("</testsuites>", cXml)
+    If nClose == 0
+        Return SubStr(cXml, nStart)
+    EndIf
+Return SubStr(cXml, nStart, nClose - nStart)
+
+// valor numerico do atributo cAttr na tag (0 quando ausente); a ancora com
+// espaco a esquerda evita colisao de substring (mesma tecnica do parseXml -
+// Static e escopo de arquivo, nao da p/ reusar de la)
+Static Function attrGetN(cTag as character, cAttr as character) as numeric
+    Local cFind := "" as character
+    Local nPos  := 0  as numeric
+    Local nEnd  := 0  as numeric
+
+    cFind := " " + cAttr + '="'
+    nPos  := At(cFind, cTag)
+    If nPos == 0
+        Return 0
+    EndIf
+    nPos += Len(cFind)
+    nEnd := At('"', SubStr(cTag, nPos))
+    If nEnd == 0
+        Return 0
+    EndIf
+Return Val(SubStr(cTag, nPos, nEnd - 1))
+
+// reescreve o valor do atributo numerico cAttr na tag; ausente -> tag intacta
+Static Function attrSetN(cTag as character, cAttr as character, nVal as numeric) as character
+    Local cFind := "" as character
+    Local nPos  := 0  as numeric
+    Local nEnd  := 0  as numeric
+
+    cFind := " " + cAttr + '="'
+    nPos  := At(cFind, cTag)
+    If nPos == 0
+        Return cTag
+    EndIf
+    nPos += Len(cFind)
+    nEnd := At('"', SubStr(cTag, nPos))
+    If nEnd == 0
+        Return cTag
+    EndIf
+Return SubStr(cTag, 1, nPos - 1) + cValToChar(nVal) + SubStr(cTag, nPos + nEnd - 1)
+
+// normaliza custom="<cKey>-S<n>" -> custom="<cKey>" (as chaves parciais por
+// suite viram a chave unica do run). Termina: o valor substituido nao contem
+// mais o sufixo -S, entao nao casa de novo.
+Static Function normCustom(cText as character, cKey as character) as character
+    Local cFind := "" as character
+    Local nPos  := 0  as numeric
+    Local nEnd  := 0  as numeric
+
+    If Empty(cKey)
+        Return cText
+    EndIf
+    cFind := 'custom="' + cKey + '-S'
+    nPos  := At(cFind, cText)
+    Do While nPos > 0
+        nEnd := At('"', SubStr(cText, nPos + Len(cFind)))
+        If nEnd == 0
+            Exit
+        EndIf
+        cText := SubStr(cText, 1, nPos - 1) + 'custom="' + cKey + '"' + SubStr(cText, nPos + Len(cFind) + nEnd)
+        nPos := At(cFind, cText)
+    EndDo
+Return cText
+
+/*/{Protheus.doc} buildRunParamsXml
+Monta o bloco XML <runParameters> a partir de um JSON de parametros do run.
+Um filho por chave; valor XML-escapado; nome de elemento sanitizado. Generico:
+qualquer runner passa o seu JSON. Vazio/nil -> "".
+@type function
+@author <author>
+@since 24/06/2026
+@param jParams, json, pares chave/valor do run (ex.: branch, product, ...)
+@return character, bloco <runParameters>...</runParameters> ou "" se vazio
+/*/
+User Function buildRunParamsXml(jParams as json) as character
+    Local cXml  := ""                       as character
+    Local cEol  := Chr(13) + Chr(10)        as character
+    Local aKeys := {}                       as array
+    Local cKey  := ""                       as character
+    Local cVal  := ""                       as character
+    Local nI    := 0                        as numeric
+
+    Default jParams := nil
+    If jParams == nil
+        Return ""
+    EndIf
+    aKeys := jParams:GetNames()
+    If Len(aKeys) == 0
+        Return ""
+    EndIf
+
+    cXml := '  <runParameters description="runner config passed to the test run">' + cEol
+    For nI := 1 To Len(aKeys)
+        cKey := sanitizeName(aKeys[nI])
+        If Empty(cKey)
+            Loop
+        EndIf
+        cVal := xmlEscape(cValToChar(jParams[aKeys[nI]]))
+        cXml += '    <' + cKey + '>' + cVal + '</' + cKey + '>' + cEol
+    Next nI
+    cXml += '  </runParameters>' + cEol
+Return cXml
+
+// sanitiza um nome de chave para nome de elemento XML valido: mantem
+// [A-Za-z0-9_] e remove digitos iniciais (nome XML nao comeca com digito).
+Static Function sanitizeName(cName as character) as character
+    Local cOut := "" as character
+    Local cCh  := "" as character
+    Local nI   := 0  as numeric
+    cName := AllTrim(cValToChar(cName))
+    For nI := 1 To Len(cName)
+        cCh := SubStr(cName, nI, 1)
+        If IsAlpha(cCh) .Or. IsDigit(cCh) .Or. cCh == "_"
+            cOut += cCh
+        EndIf
+    Next nI
+    Do While !Empty(cOut) .And. IsDigit(SubStr(cOut, 1, 1))
+        cOut := SubStr(cOut, 2)
+    EndDo
+Return cOut
+
+// escapa os 3 metacaracteres XML em texto (e-comercial primeiro).
+Static Function xmlEscape(cVal as character) as character
+    cVal := StrTran(cVal, "&", "&amp;")
+    cVal := StrTran(cVal, "<", "&lt;")
+    cVal := StrTran(cVal, ">", "&gt;")
+Return cVal
+
+/*/{Protheus.doc} injectRunParams
+Insere um bloco XML imediatamente antes do ultimo </testsuites>. Bloco vazio
+nao altera; sem </testsuites>, anexa ao fim (fallback defensivo).
+@type function
+@author <author>
+@since 24/06/2026
+@param cXml, character, conteudo do XML exportado
+@param cBlock, character, bloco a inserir
+@return character, XML com o bloco inserido
+/*/
+User Function injectRunParams(cXml as character, cBlock as character) as character
+    Local nPos := 0 as numeric
+    Default cXml   := ""
+    Default cBlock := ""
+    If Empty(cBlock)
+        Return cXml
+    EndIf
+    nPos := RAt("</testsuites>", cXml)
+    If nPos == 0
+        Return cXml + cBlock
+    EndIf
+Return SubStr(cXml, 1, nPos - 1) + cBlock + SubStr(cXml, nPos)

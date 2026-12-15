@@ -1,0 +1,20 @@
+{
+  "webappUrl": "http://localhost:8080/webapp/",
+  "environment": "",
+  "startProg": "U_runTestCompras",
+  "params": {
+    "branch": "",
+    "product": "",
+    "supplier": "",
+    "request": "",
+    "emp": "",
+    "fil": ""
+  },
+  "xmlExportDir": "",
+  "headless": false,
+  "timeouts": {
+    "startupSec": 30,
+    "paramboxSec": 30,
+    "runSec": 300
+  }
+}

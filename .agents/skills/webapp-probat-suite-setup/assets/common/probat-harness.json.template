@@ -1,0 +1,10 @@
+{
+  "contract": "probat-harness/1",
+  "testRoot": "",
+  "env": {
+    "emp": "",
+    "fil": ""
+  },
+  "author": "",
+  "confirmedAt": ""
+}

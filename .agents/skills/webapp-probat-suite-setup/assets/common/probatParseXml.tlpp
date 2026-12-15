@@ -1,0 +1,351 @@
+#include 'tlpp-core.th'
+#include 'totvs.ch'
+
+namespace test.common
+
+// ============================================================================
+// Helper compartilhado: parse do XML JUnit exportado pelo ProBat em um JSON de
+// resumo (contagens, chave do run, duracao, lista de casos e de falhas),
+// consumido pela tela de veredito (u_showResults). Formato estavel do tlppCore
+// -> parse por busca de tag, sem parser XML completo. XML vazio/sem
+// <testsuites> -> parsed=.F. e zeros.
+//
+// DUAS ENTRADAS, mesma forma de retorno:
+//   u_parseProbatXml(cXml)    - recebe o XML ja em string. LIMITE: o tipo
+//       character do AdvPL para em 65.535 bytes, entao so serve para XML
+//       pequeno (uma suite). Mantido para os testes puros e o caminho legado.
+//   u_scanProbatXmlFile(cPath) - le do disco linha a linha (FWFileReader), sem
+//       nunca materializar o documento inteiro. E o caminho do veredito: e o
+//       unico que enxerga runs grandes (varias centenas de casos) por inteiro.
+// ============================================================================
+
+// teto do buffer de UM <testcase> durante o scan: um caso real gira em ~500
+// bytes (tag + system-out); a folga cobre falhas com detalhe longo e mantem o
+// buffer a uma ordem de grandeza do teto de 65.535 do tipo character.
+#define SCAN_CASE_BUF_MAX 8192
+
+/*/{Protheus.doc} parseProbatXml
+Faz o parse do XML JUnit do ProBat em um JSON de resumo. Le as contagens do
+elemento raiz <testsuites>, a chave do run (custom), a duracao (soma dos time=
+das <testsuite>) e monta a lista de todos os casos (cases) e das falhas (fails).
+Robusto a XML vazio/ilegivel (retorna parsed=.F.).
+@type function
+@author <author>
+@since 13/07/2026
+@param cXml, character, conteudo do XML exportado
+@return json, resumo { tests, ok, failures, skipped, date, time, custom, suites, duration, parsed, cases[], fails[] }
+/*/
+User Function parseProbatXml(cXml as character) as json
+    Local jRes   := JsonObject():New()  as json
+    Local aFails := {}                  as array
+    Local aCases := {}                  as array
+    Local aParts := {}                  as array
+    Local cRoot  := ""                  as character
+    Local cCase  := ""                  as character
+    Local jCase  := nil                 as json
+    Local nPos   := 0                   as numeric
+    Local nEnd   := 0                   as numeric
+    Local nI     := 0                   as numeric
+
+    Default cXml := ""
+
+    jRes['tests']    := 0
+    jRes['ok']       := 0
+    jRes['failures'] := 0
+    jRes['skipped']  := 0
+    jRes['date']     := ""
+    jRes['time']     := ""
+    jRes['custom']   := ""
+    jRes['suites']   := 0
+    jRes['duration'] := 0
+    jRes['parsed']   := .F.
+    jRes['cases']    := aCases
+    jRes['fails']    := aFails
+
+    nPos := At("<testsuites", cXml)
+    If Empty(cXml) .Or. nPos == 0
+        Return jRes
+    EndIf
+
+    // tag de abertura do raiz (ate o primeiro '>'): carrega as contagens globais
+    nEnd  := At(">", SubStr(cXml, nPos))
+    cRoot := SubStr(cXml, nPos, nEnd)
+
+    jRes['tests']    := xmlAttrN(cRoot, "tests")
+    jRes['ok']       := xmlAttrN(cRoot, "ok")
+    jRes['failures'] := xmlAttrN(cRoot, "failures")
+    jRes['skipped']  := xmlAttrN(cRoot, "skipped")
+    jRes['date']     := xmlAttrC(cRoot, "date")
+    jRes['time']     := xmlAttrC(cRoot, "time")
+    jRes['parsed']   := .T.
+
+    // chave do run: primeiro custom="..." fora do raiz (tag <exec> ou <testsuite>)
+    jRes['custom'] := xmlAttrC(cXml, "custom")
+
+    // suites + duracao: cada pedaco de <testsuite carrega time= proprio; a soma
+    // e a duracao total dos testes (o raiz nao traz um time consolidado)
+    aParts := StrTokArr2(cXml, "<testsuite ")
+    For nI := 2 To Len(aParts)
+        jRes['suites']   := jRes['suites'] + 1
+        jRes['duration'] := jRes['duration'] + Val(xmlAttrC(SubStr(aParts[nI], 1, At(">", aParts[nI])), "time"))
+    Next nI
+
+    // casos: quebra por <testcase; cada pedaco vira um caso; os com <failure
+    // tambem entram na lista de falhas (com detalhe legivel do system-out)
+    aParts := StrTokArr2(cXml, "<testcase")
+    For nI := 2 To Len(aParts)
+        cCase := aParts[nI]
+        jCase := buildCase(cCase)
+        If !jCase['ok']
+            aAdd(aFails, jCase)
+        EndIf
+        aAdd(aCases, jCase)
+    Next nI
+
+    jRes['cases'] := aCases
+    jRes['fails'] := aFails
+Return jRes
+
+// monta o json de um caso a partir do pedaco de <testcase> (classe, metodo,
+// status e detalhe legivel da falha). Compartilhado pelo parse em string e
+// pelo scan em streaming, para que os dois devolvam exatamente a mesma forma.
+Static Function buildCase(cCase as character) as json
+    Local jCase := JsonObject():New()   as json
+    Local lFail := ("<failure" $ cCase) as logical
+
+    jCase['classname'] := xmlAttrC(cCase, "classname")
+    jCase['method']    := xmlAttrC(cCase, "name")
+    jCase['ok']        := !lFail
+    jCase['detail']    := ""
+    If lFail
+        jCase['detail']  := failDetail(cCase)
+        jCase['message'] := failMessage(cCase)
+    EndIf
+Return jCase
+
+/*/{Protheus.doc} scanProbatXmlFile
+Le o XML JUnit do ProBat em STREAMING (linha a linha, via FWFileReader) e monta
+o mesmo resumo do u_parseProbatXml, sem nunca carregar o documento inteiro numa
+string. Existe porque o tipo character do AdvPL para em 65.535 bytes: em runs
+grandes o MemoRead devolvia so o comeco do arquivo, entao os totais do raiz
+saiam certos (ficam nos primeiros bytes) e a lista de casos parava no meio, em
+silencio. Aqui so um caso por vez fica em memoria, entao a lista sai completa.
+Alem do resumo, devolve 'bytes' (tamanho real em disco) e 'truncated' (o raiz
+declara mais testes do que existem casos no corpo - sinal de XML cortado).
+@type function
+@author <author>
+@since 31/07/2026
+@param cPath, character, caminho (relativo ao rootpath) do XML a ler
+@return json, resumo { tests, ok, failures, skipped, date, time, custom, suites, duration, parsed, cases[], fails[], bytes, truncated }
+/*/
+User Function scanProbatXmlFile(cPath as character) as json
+    Local jRes   := JsonObject():New() as json
+    Local aCases := {}                 as array
+    Local aFails := {}                 as array
+    Local oFile  := nil                as object
+    Local jCase  := nil                as json
+    Local cLine  := ""                 as character
+    Local cBuf   := ""                 as character
+    Local lOpen  := .F.                as logical
+    Local lRoot  := .F.                as logical
+
+    Default cPath := ""
+
+    jRes['tests']     := 0
+    jRes['ok']        := 0
+    jRes['failures']  := 0
+    jRes['skipped']   := 0
+    jRes['date']      := ""
+    jRes['time']      := ""
+    jRes['custom']    := ""
+    jRes['suites']    := 0
+    jRes['duration']  := 0
+    jRes['parsed']    := .F.
+    jRes['bytes']     := 0
+    jRes['truncated'] := .F.
+    jRes['cases']     := aCases
+    jRes['fails']     := aFails
+
+    If Empty(cPath) .Or. !File(cPath)
+        Return jRes
+    EndIf
+
+    oFile := FWFileReader():New(cPath)
+    If !oFile:Open()
+        Return jRes
+    EndIf
+    jRes['bytes'] := oFile:GetFileSize()
+
+    Do While oFile:HasLine()
+        cLine := oFile:GetLine()
+
+        // raiz: contagens globais (primeiros bytes do arquivo, sempre integros)
+        If !lRoot .And. "<testsuites" $ cLine
+            jRes['tests']    := xmlAttrN(cLine, "tests")
+            jRes['ok']       := xmlAttrN(cLine, "ok")
+            jRes['failures'] := xmlAttrN(cLine, "failures")
+            jRes['skipped']  := xmlAttrN(cLine, "skipped")
+            jRes['date']     := xmlAttrC(cLine, "date")
+            jRes['time']     := xmlAttrC(cLine, "time")
+            jRes['parsed']   := .T.
+            lRoot            := .T.
+        EndIf
+
+        // chave do run: primeiro custom fora do raiz (tag <exec> ou <testsuite>)
+        If Empty(jRes['custom']) .And. ' custom="' $ cLine
+            jRes['custom'] := xmlAttrC(cLine, "custom")
+        EndIf
+
+        // "<testsuite " com espaco nao casa com "<testsuites" do raiz
+        If "<testsuite " $ cLine
+            jRes['suites']   := jRes['suites'] + 1
+            jRes['duration'] := jRes['duration'] + Val(xmlAttrC(cLine, "time"))
+        EndIf
+
+        // acumula um caso por vez: o buffer guarda so o <testcase> corrente
+        If "<testcase" $ cLine
+            lOpen := .T.
+            cBuf  := cLine
+        ElseIf lOpen .And. Len(cBuf) < SCAN_CASE_BUF_MAX
+            cBuf += cLine
+        EndIf
+
+        // caso completo: vira json e o buffer e liberado. Um <testcase> sem o
+        // fechamento (arquivo cortado no meio) fica de fora - nao e um caso.
+        If lOpen .And. "</testcase>" $ cLine
+            jCase := buildCase(cBuf)
+            aAdd(aCases, jCase)
+            If !jCase['ok']
+                aAdd(aFails, jCase)
+            EndIf
+            lOpen := .F.
+            cBuf  := ""
+        EndIf
+    EndDo
+    oFile:Close()
+
+    jRes['cases'] := aCases
+    jRes['fails'] := aFails
+
+    // corpo com menos casos do que o raiz declara = XML cortado (o veredito
+    // avisa em vez de mostrar uma lista curta ao lado de um total correto)
+    If lRoot .And. jRes['tests'] > 0 .And. Len(aCases) < jRes['tests']
+        jRes['truncated'] := .T.
+    EndIf
+Return jRes
+
+// valor (character) do atributo cAttr no trecho cText: procura ' cAttr="' ... '"'.
+// O espaco a esquerda ancora na fronteira do atributo (todo atributo XML e
+// precedido por whitespace) e evita colisao de substring - ex.: buscar name em
+// <testcase classname="X" name="Y"> nao pode casar dentro de classname.
+Static Function xmlAttrC(cText as character, cAttr as character) as character
+    Local cOut := ""                 as character
+    Local cTag := " " + cAttr + '="' as character
+    Local nPos := 0                  as numeric
+    Local nEnd := 0                  as numeric
+
+    nPos := At(cTag, cText)
+    If nPos == 0
+        Return ""
+    EndIf
+    nPos += Len(cTag)
+    nEnd := At('"', SubStr(cText, nPos))
+    If nEnd == 0
+        Return ""
+    EndIf
+    cOut := SubStr(cText, nPos, nEnd - 1)
+Return cOut
+
+// valor numerico do atributo cAttr (0 quando ausente/nao numerico)
+Static Function xmlAttrN(cText as character, cAttr as character) as numeric
+    Local cVal := xmlAttrC(cText, cAttr) as character
+    If Empty(cVal)
+        Return 0
+    EndIf
+Return Val(cVal)
+
+// message="..." do <failure> dentro do pedaco de testcase
+Static Function failMessage(cCase as character) as character
+    Local cFail := ""  as character
+    Local nPos  := 0   as numeric
+    Local nEnd  := 0   as numeric
+
+    nPos := At("<failure", cCase)
+    If nPos == 0
+        Return ""
+    EndIf
+    nEnd  := At(">", SubStr(cCase, nPos))
+    cFail := SubStr(cCase, nPos, nEnd)
+Return xmlAttrC(cFail, "message")
+
+// detalhe legivel do <system-out>: "esperado [X], obtido [Y] - Descricao"
+Static Function failDetail(cCase as character) as character
+    Local cSo   := soContent(cCase)                 as character
+    Local cExp  := soField(cSo, "Expected")         as character
+    Local cRes  := soField(cSo, "Result")           as character
+    Local cDesc := soField(cSo, "Description")       as character
+    Local cOut  := ""                               as character
+
+    If !Empty(cExp) .Or. !Empty(cRes)
+        cOut := "esperado [" + brkVal(cExp) + "], obtido [" + brkVal(cRes) + "]"
+    EndIf
+    If !Empty(cDesc)
+        If !Empty(cOut)
+            cOut += " - "
+        EndIf
+        cOut += cDesc
+    EndIf
+Return cOut
+
+// conteudo entre <system-out> e </system-out> (primeiro par no pedaco)
+Static Function soContent(cCase as character) as character
+    Local cOut := ""  as character
+    Local nPos := 0   as numeric
+    Local nEnd := 0   as numeric
+
+    nPos := At("<system-out>", cCase)
+    If nPos == 0
+        Return ""
+    EndIf
+    nPos += Len("<system-out>")
+    nEnd := At("</system-out>", SubStr(cCase, nPos))
+    If nEnd == 0
+        Return SubStr(cCase, nPos)
+    EndIf
+    cOut := SubStr(cCase, nPos, nEnd - 1)
+Return cOut
+
+// valor de um campo "Label: valor" do system-out (delimitado por " |" ou fim)
+Static Function soField(cSo as character, cLabel as character) as character
+    Local cOut := ""              as character
+    Local cTag := cLabel + ": "   as character
+    Local nPos := 0               as numeric
+    Local nEnd := 0               as numeric
+
+    nPos := At(cTag, cSo)
+    If nPos == 0
+        Return ""
+    EndIf
+    nPos += Len(cTag)
+    cOut := SubStr(cSo, nPos)
+    nEnd := At(" | ", cOut)
+    If nEnd > 0
+        cOut := SubStr(cOut, 1, nEnd - 1)
+    EndIf
+Return AllTrim(cOut)
+
+// extrai o valor entre "-[" e "]" de um campo tipo "{C}-[3]"; senao devolve cru
+Static Function brkVal(cVal as character) as character
+    Local nPos := 0  as numeric
+    Local nEnd := 0  as numeric
+
+    nPos := At("-[", cVal)
+    If nPos == 0
+        Return AllTrim(cVal)
+    EndIf
+    nPos += 2
+    nEnd := At("]", SubStr(cVal, nPos))
+    If nEnd == 0
+        Return AllTrim(cVal)
+    EndIf
+Return SubStr(cVal, nPos, nEnd - 1)

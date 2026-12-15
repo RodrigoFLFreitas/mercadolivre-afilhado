@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Achadinhos</title><link rel="icon" href="data:,">
+<style>
+:root{--fundo:#edf0ee;--papel:#fff;--tinta:#17211c;--suave:#59665f;--linha:#d3dad5;--acao:#0b6544;--acao2:#084c33;--etiqueta:#ffd33d;--alerta:#8f3a05;--alertaf:#fff0e2;--erro:#a11d1d;--bolha:#dcf5d3}
+*{box-sizing:border-box}body{margin:0;background:var(--fundo);color:var(--tinta);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+header{background:var(--papel);border-bottom:1px solid var(--linha);position:sticky;top:0;z-index:2}
+.barra{max-width:1120px;margin:auto;padding:0 20px;display:flex;gap:28px;align-items:stretch;flex-wrap:wrap}
+h1{font-size:19px;margin:14px 0}nav{display:flex;flex:1;gap:4px;overflow-x:auto}
+nav button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--suave);padding:14px 12px 11px;white-space:nowrap;font-weight:600}
+nav button:hover:not(:disabled){color:var(--tinta);background:none}nav button[aria-current=page]{color:var(--acao);border-color:var(--acao)}
+nav .n{font-variant-numeric:tabular-nums;font-weight:400;margin-left:4px}nav .fim{margin-left:auto}
+main{max-width:1120px;margin:auto;padding:24px 20px 80px}h2{font-size:22px;margin:0 0 4px}.sub{color:var(--suave);margin:0 0 18px;max-width:70ch}
+.topo{display:flex;gap:16px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+button,.bt{font:inherit;font-weight:600;border:1px solid var(--linha);background:var(--papel);color:var(--tinta);border-radius:7px;padding:8px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+button:hover:not(:disabled),.bt:hover{background:#f3f6f4}button:disabled{opacity:.55;cursor:default}
+.p{background:var(--acao);border-color:var(--acao);color:#fff}button.p:hover:not(:disabled){background:var(--acao2)}
+:focus-visible{outline:3px solid #5aa98a;outline-offset:2px}a{color:var(--acao)}
+.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(245px,1fr));gap:14px}
+.card{background:var(--papel);border:1px solid var(--linha);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.foto{height:180px;background:#fff;display:flex;align-items:center;justify-content:center;position:relative;border-bottom:1px solid var(--linha);color:var(--suave);font-size:13px}
+.foto img{max-width:100%;max-height:100%;object-fit:contain;padding:10px}
+.off{position:absolute;left:10px;top:10px;background:var(--etiqueta);color:#2b2300;font-weight:700;padding:2px 8px;border-radius:4px;font-size:14px}
+.corpo{padding:12px 14px;display:flex;flex-direction:column;gap:6px;flex:1}
+.tit{font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.preco{font-size:20px;font-weight:700}.preco s{font-size:14px;font-weight:400;color:var(--suave);margin-right:6px}
+.info{font-size:13px;color:var(--suave)}.nota{font-size:13px;display:flex;align-items:center;gap:8px}.nota i{flex:1;height:6px;background:var(--linha);border-radius:3px;overflow:hidden}.nota b{font-variant-numeric:tabular-nums}.nota i:before{content:"";display:block;height:100%;width:var(--v);background:var(--acao)}
+.acoes{display:flex;gap:8px;margin-top:auto;padding-top:8px;flex-wrap:wrap}.acoes .p{flex:1}
+.av{background:var(--alertaf);color:var(--alerta);border-radius:6px;padding:7px 10px;font-size:13px}
+.caixa{background:var(--papel);border:1px solid var(--linha);border-radius:10px;padding:18px 20px;margin-bottom:14px}.caixa h3{margin:0 0 6px;font-size:16px}
+.vazio{text-align:center;padding:48px 20px;color:var(--suave)}.vazio b{color:var(--tinta);display:block;font-size:17px;margin-bottom:4px}.vazio button{margin-top:14px}
+label{display:block;font-weight:600;margin-bottom:12px}label small{font-weight:400;color:var(--suave);display:block}
+input,textarea,select{font:inherit;font-weight:400;width:100%;border:1px solid #aab5ae;border-radius:6px;padding:8px 10px;background:#fff;color:inherit;margin-top:4px}
+input[type=checkbox]{width:auto;margin:0 8px 0 0}.ck{font-weight:400;display:flex;align-items:center;margin:4px 0}
+.col{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0 18px}
+.lk{display:grid;grid-template-columns:28px 1fr minmax(220px,340px) auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--linha)}.lk input{margin:0}
+.post{display:grid;grid-template-columns:200px 1fr 220px;background:var(--papel);border:1px solid var(--linha);border-radius:10px;margin-bottom:14px;overflow:hidden}
+.post .foto{height:auto;min-height:200px;border:0;border-right:1px solid var(--linha)}.post .foto img{max-height:240px}
+.post textarea{background:var(--bolha);border-color:#b9dcae;min-height:215px;resize:vertical;margin:0}.meio{padding:14px;min-width:0}.lado{padding:14px 14px 14px 0;display:flex;flex-direction:column;gap:8px}.lado>*{text-align:center}
+#recado{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tinta);color:#fff;border-radius:8px;padding:11px 18px;max-width:min(560px,90vw);opacity:0;pointer-events:none;transition:opacity .15s;z-index:5}#recado.on{opacity:1}#recado.mal{background:var(--erro)}
+progress{width:100%;accent-color:var(--acao)}.ok{color:var(--acao);font-weight:600}.mal{color:var(--erro);font-weight:600}#recado.mal{color:#fff}
+@media(max-width:800px){.post{grid-template-columns:1fr}.post .foto{border-right:0}.lado{padding:0 14px 14px}.lk{grid-template-columns:24px 1fr}.lk>:nth-child(n+3){grid-column:2}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><div class="barra"><h1>Achadinhos</h1><nav id="nav"></nav></div></header><main id="main"></main><div id="recado" role="status"></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),
+brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}),
+web=u=>/^https:\/\//.test(u||'')?esc(u):'#';
+const ABAS=[['nova','1. Escolher'],['aprovada','2. Gerar links'],['pronta','3. Postar'],['postada','Postadas'],['manual','Cadastrar na mão'],['ajustes','Ajustes']];
+let aba=ABAS.some(a=>a[0]==location.hash.slice(1))?location.hash.slice(1):'nova',est={},ofs=[],tempo;
+async function api(p,d){let r;try{r=await fetch('/api/'+p,d?{method:'POST',headers:{'Content-Type':'application/json','X-Achadinhos':'1'},body:JSON.stringify(d)}:{})}
+ catch{throw Error('O programa parou. Abra o Iniciar.bat de novo.')}const j=await r.json();if(!r.ok)throw Error(j.erro);return j}
+function recado(t,mal){const e=$('#recado');e.textContent=t;e.className='on'+(mal?' mal':'');clearTimeout(tempo);tempo=setTimeout(()=>e.className='',mal?6500:2800)}
+const tenta=f=>async(...a)=>{try{await f(...a)}catch(e){recado(e.message,1)}};
+function ha(t){const m=Math.round((Date.now()/1000-t)/60);return m<1?'agora':m<60?`há ${m} min`:m<1440?`há ${Math.round(m/60)} h`:`há ${Math.round(m/1440)} dias`}
+function nav(){$('#nav').innerHTML=ABAS.map(([k,n])=>`<button data-aba="${k}" class="${k=='postada'?'fim':''}" ${k==aba?'aria-current="page"':''}>${n}${['nova','aprovada','pronta'].includes(k)?`<span class="n">${est.contagem?.[k]||0}</span>`:''}</button>`).join('')}
+async function ir(k){aba=k;history.replaceState(0,'','#'+k);await carregar()}
+async function carregar(){est=await api('estado');if(!['manual','ajustes'].includes(aba))ofs=(await api('ofertas?situacao='+aba)).ofertas;nav();({nova,aprovada,pronta,postada,manual,ajustes})[aba]()}
+const foto=o=>`<div class="foto">${o.foto?`<img loading="lazy" alt="" src="/foto?id=${encodeURIComponent(o.id)}" onerror="this.replaceWith('Foto indisponível')">`:'Sem foto'}${o.desconto?`<span class="off">${o.desconto}% OFF</span>`:''}</div>`;
+const preco=o=>`<div class="preco">${o.desconto?`<s>${brl(o.de)}</s>`:''}${brl(o.por)}</div>`;
+const vazio=(a,b,c='')=>`<div class="caixa vazio"><b>${a}</b>${b}${c&&'<br>'+c}</div>`;
+function alertas(o){let a=[];if(o.desconto>70)a.push('Desconto muito alto. Confira se o preço antigo é real.');if(o.ja_foi)a.push(`Já esteve mais barato aqui: ${brl(o.ja_foi.por)} em ${new Date(o.ja_foi.em*1000).toLocaleDateString('pt-BR')}.`);return a.map(x=>`<div class="av">${x}</div>`).join('')}
+
+function nova(){const b=est.busca;
+ $('#main').innerHTML=`<div class="topo"><div><h2>Escolha o que vale postar</h2><p class="sub">Produtos entre os mais vendidos do Mercado Livre, com pelo menos ${est.ajustes.desconto_min}% de desconto, de ${brl(est.ajustes.preco_min)} a ${brl(est.ajustes.preco_max)}. Os mais fáceis de vender vêm primeiro.</p></div><button class="p" data-f="buscar" ${b.rodando?'disabled':''}>${b.rodando?'Buscando…':'Buscar ofertas'}</button></div><div id="busca"></div>`+
+ (est.configurado?'':`<div class="caixa"><h3>Falta conectar ao Mercado Livre</h3>A busca precisa do App ID e da chave secreta da sua aplicação. O passo a passo está no arquivo LEIA-ME. Enquanto isso, você já pode cadastrar ofertas na mão.<div class="acoes"><button data-aba="ajustes">Abrir Ajustes</button><button data-aba="manual">Cadastrar na mão</button></div></div>`)+
+ (ofs.length?`<div class="grade">${ofs.map(o=>`<article class="card" data-id="${esc(o.id)}">${foto(o)}<div class="corpo"><div class="tit">${esc(o.titulo)}</div>${preco(o)}<div class="info">${[o.posicao&&`${o.posicao}º mais vendido${o.categoria?' em '+esc(o.categoria):''}`,o.frete&&'frete grátis'].filter(Boolean).join(' · ')}</div><div class="nota" title="Considera procura, desconto, preço baixo e frete grátis"><span>Facilidade de venda</span><i style="--v:${o.nota}%"></i><b>${o.nota}</b></div>${alertas(o)}<div class="acoes"><button class="p" data-sit="aprovada">Aprovar</button><button data-sit="descartada">Descartar</button><a class="bt" href="${web(o.url)}" target="_blank" rel="noreferrer">Ver no site</a></div></div></article>`).join('')}</div>`:est.configurado&&!b.rodando?vazio('Nenhuma oferta para escolher','Busque ofertas ou reduza o desconto mínimo em Ajustes.'):'');
+ andamento()}
+function andamento(){const b=est.busca,e=$('#busca');if(!e)return;e.innerHTML=b.rodando?`<div class="caixa">${esc(b.mensagem)} ${b.total?`${b.feitos} de ${b.total}`:''}<progress ${b.total?`max="${b.total}" value="${b.feitos}"`:''}></progress></div>`:b.erro?`<div class="av" style="margin-bottom:14px">${esc(b.erro)}</div>`:b.mensagem?`<p class="sub">${esc(b.mensagem)}</p>`:'';
+ if(b.rodando)setTimeout(tenta(async()=>{est=await api('estado');if(aba!='nova')return;est.busca.rodando?andamento():await carregar()}),1000)}
+
+function aprovada(){$('#main').innerHTML=`<h2>Gere seus links de afiliado</h2><p class="sub">O Mercado Livre não oferece geração automática de links, então esta parte passa pelo painel dele. Sem isso, a venda não conta como sua.</p>`+(ofs.length?`<div class="caixa"><h3>1. Leve os endereços ao gerador</h3>Copie e cole no gerador de links, com a sua conta de afiliado aberta.<div class="acoes" style="margin-bottom:18px"><button data-f="copiarUrls">Copiar ${ofs.length==1?'o endereço':`os ${ofs.length} endereços`}</button><a class="bt" href="https://www.mercadolivre.com.br/afiliados/linkbuilder" target="_blank" rel="noreferrer">Abrir gerador de links</a></div><h3>2. Traga os links de volta</h3><label>Cole todos, um por linha, na mesma ordem<textarea id="lote" rows="3" placeholder="https://meli.la/…"></textarea></label><button data-f="distribuir">Distribuir na lista</button></div>
+ <div class="caixa"><h3>3. Confira e salve</h3>${ofs.map((o,i)=>`<div class="lk" data-id="${esc(o.id)}"><b>${i+1}</b><div><a href="${web(o.url)}" target="_blank" rel="noreferrer">${esc(o.titulo)}</a><div class="info">${brl(o.por)}</div></div><input aria-label="Link de afiliado de ${esc(o.titulo)}" placeholder="https://meli.la/…"><div><button data-copia="${esc(o.url)}">Copiar endereço</button> <button data-sit="nova">Voltar</button></div></div>`).join('')}<p class="info">Na dúvida, abra o link gerado e veja se cai no produto certo.</p><button class="p" data-f="salvarLinks">Salvar links preenchidos</button></div>`:vazio('Nenhuma oferta esperando link','Aprove ofertas na etapa 1 e elas aparecem aqui.','<button data-aba="nova">Ir para Escolher</button>'))}
+
+function pronta(){$('#main').innerHTML=`<h2>Poste no grupo ou canal</h2><p class="sub">No WhatsApp Web, cole a foto primeiro e depois o texto, na legenda.</p>`+(ofs.length?ofs.map(o=>`<article class="post" data-id="${esc(o.id)}">${foto(o)}<div class="meio"><textarea aria-label="Texto do post">${esc(o.texto)}</textarea>${o.aviso?`<div class="av" style="margin-top:8px">${esc(o.aviso)}</div>`:''}<div class="info" style="margin-top:8px">${brl(o.por)} · preço visto ${ha(o.visto_em)}${o.tipo=='MANUAL'?' (cadastrado na mão)':''} · <a href="${web(o.link)}" target="_blank" rel="noreferrer">abrir link</a>${o.editado?' · <a href="#" data-f="refazer">refazer texto</a>':''}</div></div><div class="lado">${o.foto?'<button class="p" data-f="copiarFoto">Copiar foto</button>':''}<button class="p" data-f="copiarTexto">Copiar texto</button>${o.tipo!='MANUAL'?'<button data-f="conferir">Conferir preço</button>':''}<button data-sit="postada">Já postei</button><button data-sit="descartada">Descartar</button></div></article>`).join(''):vazio('Nada pronto para postar','As ofertas chegam aqui quando recebem o link de afiliado.','<button data-aba="aprovada">Ir para Gerar links</button>'))}
+
+function postada(){$('#main').innerHTML=`<h2>Postadas</h2><p class="sub">Uma oferta só volta para a etapa 1 depois de ${est.ajustes.dias_repetir} dias, ou antes se cair mais 10%.</p>`+(ofs.length?`<div class="caixa">${ofs.map(o=>`<div class="lk" data-id="${esc(o.id)}"><span></span><div>${esc(o.titulo)}<div class="info">${brl(o.por)} · postada ${ha(o.mudou_em)}</div></div><a href="${web(o.link)}" target="_blank" rel="noreferrer">${esc(o.link)}</a><button data-sit="pronta">Postar de novo</button></div>`).join('')}</div>`:vazio('Nenhuma oferta postada ainda','O histórico aparece aqui.'))}
+
+function manual(){$('#main').innerHTML=`<h2>Cadastrar oferta na mão</h2><p class="sub">Para Shopee e para qualquer achado seu. Gere o link no painel de afiliados da loja e preencha os dados.</p><form class="caixa" id="fm"><div class="col"><label>Loja<select name="loja"><option>Shopee</option><option>Mercado Livre</option><option>Outra</option></select></label><label>Nome do produto<input name="titulo" required maxlength="200"></label></div><label>Link de afiliado<input name="link" type="url" required placeholder="https://s.shopee.com.br/…"></label><div class="col"><label>Preço atual (R$)<input name="por" inputmode="decimal" required></label><label>Preço antigo (R$)<input name="de" inputmode="decimal" placeholder="Opcional"></label></div><label>Endereço da foto<small>Opcional. Na página do produto, clique na foto com o botão direito e copie o endereço da imagem.</small><input name="foto" type="url"></label><label class="ck"><input type="checkbox" name="frete">Frete grátis</label><button class="p">Cadastrar oferta</button></form>`;
+ $('#fm').onsubmit=tenta(async e=>{e.preventDefault();const f=e.target;await api('manual',{loja:f.loja.value,titulo:f.titulo.value,link:f.link.value,foto:f.foto.value,frete:f.frete.checked,por:num(f.por.value),de:num(f.de.value)});await ir('pronta');recado('Oferta cadastrada')})}
+const num=s=>{s=s.trim().replace(/R\$\s*/i,'');return s.includes(',')?s.replace(/\./g,'').replace(',','.'):/^\d{1,3}(\.\d{3})+$/.test(s)?s.replace(/\./g,''):s};
+
+function ajustes(){const a=est.ajustes;$('#main').innerHTML=`<h2>Ajustes</h2><p class="sub">Tudo fica salvo só neste computador.</p><form id="fa"><div class="caixa"><h3>Conexão com o Mercado Livre</h3><div class="col"><label>App ID<input name="client_id" autocomplete="off" placeholder="${est.configurado?'Já salvo. Preencha só para trocar':''}"></label><label>Chave secreta<input name="client_secret" type="password" autocomplete="new-password" placeholder="${est.configurado?'Já salva. Preencha só para trocar':''}"></label></div><button type="button" data-f="testar" ${est.configurado?'':'disabled'}>Testar conexão</button><div id="teste"></div></div>
+ <div class="caixa"><h3>O que buscar</h3><div class="col"><label>Desconto mínimo (%)<input name="desconto_min" type="number" min="1" max="90" required value="${a.desconto_min}"></label><label>Preço mínimo (R$)<input name="preco_min" type="number" min="0" step="any" required value="${a.preco_min}"></label><label>Preço máximo (R$)<input name="preco_max" type="number" min="1" step="any" required value="${a.preco_max}"></label><label>Dias até repetir uma oferta<input name="dias_repetir" type="number" min="0" max="365" required value="${a.dias_repetir}"></label></div><b>Categorias</b><div class="col">${est.categorias.map(c=>`<label class="ck"><input type="checkbox" name="cat" value="${c.id}" ${a.categorias.includes(c.id)?'checked':''}>${esc(c.nome)}</label>`).join('')}</div></div>
+ <div class="caixa"><h3>Modelo do post</h3><label><small>Use {titulo}, {preco}, {frete} e {link}. A linha do frete some quando ele não é grátis.</small><textarea name="modelo" rows="10">${esc(a.modelo)}</textarea></label><button type="button" data-f="modeloPadrao">Voltar ao modelo original</button></div><button class="p">Salvar ajustes</button></form>`;
+ $('#fa').onsubmit=tenta(async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));delete d.cat;d.categorias=[...document.querySelectorAll('[name=cat]:checked')].map(x=>x.value);await api('ajustes',d);await carregar();recado('Ajustes salvos')})}
+
+const copiar=async(t,m)=>{await navigator.clipboard.writeText(t);recado(m)};
+const F={
+ async buscar(){await api('buscar',{});await carregar()},
+ async copiarUrls(){await copiar(ofs.map(o=>o.url).join('\n'),'Endereços copiados')},
+ distribuir(){const l=$('#lote').value.split(/\s+/).filter(Boolean),c=[...document.querySelectorAll('.lk input')];if(l.length!=c.length)throw Error(`A lista tem ${c.length} ofertas e você colou ${l.length} links. Os números precisam ser iguais.`);c.forEach((x,i)=>x.value=l[i]);recado('Links distribuídos. Confira e salve.')},
+ async salvarLinks(){const links=[...document.querySelectorAll('.lk')].map(e=>({id:e.dataset.id,link:e.querySelector('input').value.trim()})).filter(x=>x.link);const r=await api('links',{links});await ir(est.contagem.aprovada>r.salvos?'aprovada':'pronta');recado(r.salvos==1?'1 link salvo':r.salvos+' links salvos')},
+ async copiarFoto(b,id){const png=(async()=>{const r=await fetch('/foto?id='+encodeURIComponent(id));if(!r.ok)throw Error('Não foi possível baixar a foto.');const i=await createImageBitmap(await r.blob()),c=document.createElement('canvas');c.width=i.width;c.height=i.height;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0);return new Promise(k=>c.toBlob(k,'image/png'))})();await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);recado('Foto copiada')},
+ async copiarTexto(b){await copiar(b.closest('.post').querySelector('textarea').value,'Texto copiado')},
+ async conferir(b,id){b.disabled=true;b.textContent='Conferindo…';try{const r=await api('conferir',{id});await carregar();recado(r.mudou?'O preço ou a disponibilidade mudou. Veja o aviso.':'O preço continua o mesmo')}finally{b.disabled=false;b.textContent='Conferir preço'}},
+ async refazer(b,id){await api('texto',{id,texto:''});await carregar()},
+ async testar(b){b.disabled=true;$('#teste').innerHTML='<p>Testando…</p>';try{const r=await api('testar',{});$('#teste').innerHTML='<ul>'+r.passos.map(p=>`<li>${esc(p.nome)}: <span class="${p.ok?'ok':'mal'}">${p.ok?'funcionando':'falhou'}</span> ${esc(p.detalhe)}</li>`).join('')+'</ul>'}catch(e){$('#teste').innerHTML='';throw e}finally{b.disabled=false}},
+ modeloPadrao(){$('[name=modelo]').value=est.modelo_padrao;recado('Modelo original de volta. Falta salvar.')}};
+document.addEventListener('click',tenta(async e=>{const b=e.target.closest('[data-aba],[data-sit],[data-f],[data-copia]');if(!b)return;if(b.tagName=='A')e.preventDefault();const id=b.closest('[data-id]')?.dataset.id,d=b.dataset;
+ if(d.aba)return ir(d.aba);if(d.copia)return copiar(d.copia,'Endereço copiado');
+ if(d.sit){b.disabled=true;try{await api('situacao',{id,situacao:d.sit})}catch(x){b.disabled=false;throw x}
+  // tira só este item, para não apagar links já digitados nos outros
+  if(aba=='aprovada'&&ofs.length>1){ofs=ofs.filter(o=>o.id!=id);const v={};document.querySelectorAll('.lk').forEach(x=>v[x.dataset.id]=x.querySelector('input').value);est=await api('estado');nav();aprovada();document.querySelectorAll('.lk').forEach(x=>x.querySelector('input').value=v[x.dataset.id]||'');return}
+  return carregar()}
+ return F[d.f](b,id)}));
+document.addEventListener('change',tenta(async e=>{const p=e.target.closest('.post');if(p&&e.target.tagName=='TEXTAREA'){await api('texto',{id:p.dataset.id,texto:e.target.value});recado('Texto salvo')}}));
+tenta(carregar)();
+</script></body></html>
