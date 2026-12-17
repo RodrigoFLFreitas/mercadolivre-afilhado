@@ -3,9 +3,10 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from . import banco, regras
-from .mercadolivre import ErroML, consultar
+from .mercadolivre import ErroML, consultar, consultar_sem_preco, preco_bloqueado
 
 MAX_PRODUTOS = 500
+MAX_SEM_PRECO = 100  # sem preço, cada um precisa ser aberto à mão
 MAX_SUBCATEGORIAS = 10
 estado = {"rodando": False, "feitos": 0, "total": 0, "novas": 0, "mensagem": "", "erro": ""}
 _trava = threading.Lock()
@@ -60,6 +61,9 @@ def executar(ml):
                 if r["id"] not in achados or pos < achados[r["id"]][1]:
                     achados[r["id"]] = (r["type"], pos, nome)
     fila = sorted(achados.items(), key=lambda x: x[1][1])[:MAX_PRODUTOS]
+    produtos = [x for x in fila if x[1][0] == "PRODUCT"]
+    if produtos and preco_bloqueado(ml, [pid for pid, _ in produtos[:8]]):
+        return _sem_preco(ml, produtos[:MAX_SEM_PRECO], aj)
     estado.update(total=len(fila), mensagem="Conferindo preços e descontos…")
 
     def serve(por, de):
@@ -97,6 +101,23 @@ def executar(ml):
     estado["mensagem"] = msg
 
 
+def _sem_preco(ml, fila, aj):
+    estado.update(total=len(fila), mensagem="Trazendo os mais vendidos…")
+    falhas = 0
+    with ThreadPoolExecutor(5) as ex:
+        futuros = {ex.submit(consultar_sem_preco, ml, pid): (pid, pos, nome) for pid, (_, pos, nome) in fila}
+        for f in as_completed(futuros):
+            pid, pos, nome = futuros[f]
+            estado["feitos"] += 1
+            try:
+                estado["novas"] += banco.gravar_sem_preco(pid, f.result(), nome, pos, aj["dias_repetir"])
+            except ErroML:
+                falhas += 1
+    banco.limpar_vencidas()
+    estado["mensagem"] = f"{estado['novas']} mais vendidos novos na lista." + (
+        f" {falhas} não puderam ser consultados." if falhas else "")
+
+
 def testar(ml):
     """Testa cada permissão separadamente, para saber exatamente o que está bloqueado."""
     passos = []
@@ -128,12 +149,8 @@ def testar(ml):
     passo("Nome e foto do produto", lambda: ml.produto(pids[0])["name"])
 
     def precos():
-        for pid in pids:
-            try:
-                return ml.anuncios(pid)
-            except ErroML as e:
-                if e.status != 404:
-                    raise
-        raise ErroML("Nenhum dos produtos testados tinha anúncio ativo")
+        if preco_bloqueado(ml, pids[:8]):
+            raise ErroML("O Mercado Livre não libera o preço para a sua aplicação (403). "
+                         "A busca traz os mais vendidos, e o preço vem pelo botão Mandar para o Achadinhos.")
     passo("Preço e desconto", precos)
     return passos

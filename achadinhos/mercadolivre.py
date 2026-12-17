@@ -102,6 +102,27 @@ def _foto(fotos):
     return ""
 
 
+def preco_bloqueado(ml, pids):
+    """True quando a API nega o preço (403) de todos os produtos da amostra."""
+    negados = 0
+    for pid in pids:
+        try:
+            ml.anuncios(pid)
+            return False
+        except ErroML as e:
+            if e.status == 403:
+                negados += 1
+            elif e.status not in (400, 404):  # 400/404 = produto sem anúncio
+                raise
+    return negados > 0
+
+
+def consultar_sem_preco(ml, pid):
+    p = ml.produto(pid)
+    return {"titulo": p.get("name") or pid, "foto": _foto(p.get("pictures")),
+            "url": f"https://www.mercadolivre.com.br/p/{pid}"}
+
+
 def consultar(ml, pid, tipo, desconto_ok=None):
     """Devolve os dados atuais de um produto ou None se não houver anúncio à venda.
 

@@ -81,6 +81,8 @@ def a_situacao(d):
         raise Invalido("Situação desconhecida")
     with banco.conexao() as c:
         o = buscar_oferta(c, d.get("id"))
+        if not o["por"] and destino in ("aprovada", "pronta", "postada"):
+            raise Invalido("Falta o preço. Abra o produto e clique em Mandar para o Achadinhos.")
         if destino == "aprovada" and o["link"]:
             destino = "pronta"
         if destino in ("pronta", "postada") and not o["link"]:
@@ -147,7 +149,12 @@ def a_manual(d):
         raise Invalido("Informe o nome do produto.")
     if loja not in ("Mercado Livre", "Shopee", "Outra"):
         raise Invalido("Escolha a loja.")
-    if not regras.link_afiliado_valido(link, loja):
+    url = (d.get("url") or "").strip()
+    if url and not pagina_da_loja(url, loja):
+        raise Invalido("O endereço do produto não é desta loja.")
+    if not link and not url:
+        raise Invalido("Informe o link de afiliado.")
+    if link and not regras.link_afiliado_valido(link, loja):
         raise Invalido("O link não parece ser de afiliado. Use o link criado no painel de afiliados da loja.")
     if foto and not foto_permitida(foto):
         raise Invalido("O endereço da foto precisa ser do Mercado Livre ou da Shopee. Se preferir, deixe em branco.")
@@ -155,13 +162,26 @@ def a_manual(d):
     de = numero(d.get("de") or 0, "Preço antigo")
     agora, oid = time.time(), "M-" + uuid.uuid4().hex[:10]
     with banco.conexao() as c:
-        if c.execute("SELECT 1 FROM ofertas WHERE link=?", (link,)).fetchone():
+        # produto que a busca já trouxe: completa a mesma oferta em vez de duplicar
+        m = re.search(r"/p/(MLB\d+)", url) if loja == "Mercado Livre" else None
+        velha = c.execute("SELECT * FROM ofertas WHERE id=?", (m.group(1),)).fetchone() if m else None
+        if velha and velha["situacao"] in ("aprovada", "pronta"):
+            raise Invalido("Este produto já está na sua lista.")
+        if velha:
+            oid = velha["id"]
+        if link and c.execute("SELECT 1 FROM ofertas WHERE link=? AND id<>?", (link, oid)).fetchone():
             raise Invalido("Este link já está cadastrado.")
-        c.execute("""INSERT INTO ofertas(id,tipo,loja,titulo,por,de,frete,foto,url,link,nota,situacao,visto_em,mudou_em)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                  (oid, "MANUAL", loja, titulo, por, de, bool(d.get("frete")), foto, link, link,
-                   regras.nota(0, regras.desconto(por, de), por, bool(d.get("frete"))), "pronta", agora, agora))
-    return {"id": oid}
+        if url and c.execute("SELECT 1 FROM ofertas WHERE url=? AND id<>? AND situacao IN ('nova','aprovada','pronta')",
+                             (url, oid)).fetchone():
+            raise Invalido("Este produto já está na sua lista.")
+        pos, cat = (velha["posicao"], velha["categoria"]) if velha else (0, "")
+        banco.registrar_preco(c, oid, por, agora)
+        c.execute("""REPLACE INTO ofertas(id,tipo,loja,titulo,por,de,frete,foto,url,link,posicao,categoria,nota,
+                     situacao,visto_em,mudou_em) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                  (oid, "MANUAL", loja, titulo, por, de, bool(d.get("frete")), foto, url or link, link, pos, cat,
+                   regras.nota(pos, regras.desconto(por, de), por, bool(d.get("frete"))),
+                   "pronta" if link else "aprovada", agora, agora))
+    return {"id": oid, "situacao": "pronta" if link else "aprovada"}
 
 
 def a_ajustes(d):
@@ -198,6 +218,12 @@ POSTS = {"buscar": a_buscar, "situacao": a_situacao, "links": a_links, "texto": 
 
 
 # ---------- servidor ----------
+def pagina_da_loja(url, loja):
+    p = urllib.parse.urlparse(url)
+    dominio = {"Mercado Livre": ".mercadolivre.com.br", "Shopee": ".shopee.com.br"}.get(loja)
+    return p.scheme == "https" and bool(dominio) and ("." + (p.hostname or "")).endswith(dominio)
+
+
 def foto_permitida(url):
     p = urllib.parse.urlparse(url)
     return p.scheme == "https" and ("." + (p.hostname or "")).endswith(HOSTS_FOTO)

@@ -24,7 +24,7 @@ class Falso(BaseHTTPRequestHandler):
         if p == "/highlights/MLB/category/MLB1":
             if estado["limite"]: estado["limite"] -= 1; return self.sair({}, 429)
             return self.sair({"content": [{"id": i, "position": n, "type": t} for n, (i, t) in enumerate(
-                [("BOM", "PRODUCT"), ("SEMDESC", "PRODUCT"), ("CARO", "PRODUCT"), ("SUMIU", "PRODUCT"), ("ITEM1", "ITEM"), ("UP", "USER_PRODUCT")], 1)]})
+                [("BOM", "PRODUCT"), ("SEMDESC", "PRODUCT"), ("CARO", "PRODUCT"), ("MLB777", "PRODUCT"), ("ITEM1", "ITEM"), ("UP", "USER_PRODUCT")], 1)]})
         if p.startswith("/highlights/"): return self.sair({}, 404)
         if p.endswith("/items") and estado["bloqueio"]: return self.sair({}, 403)
         precos = {"BOM": [(99, 100), (estado["preco"], 119.8)], "SEMDESC": [(50, None)], "CARO": [(900, 2000)]}
@@ -100,13 +100,29 @@ class Fluxo(unittest.TestCase):
         estado["preco"] = 45; buscar(); self.assertIn("BOM", lista("nova"))  # caiu mais de 10%
         self.assertTrue(all(p["ok"] for p in api("testar", {})[1]["passos"]))
         estado["bloqueio"] = True
-        self.assertTrue(any(not p["ok"] for p in api("testar", {})[1]["passos"])); estado["bloqueio"] = False
+        self.assertTrue(any(not p["ok"] for p in api("testar", {})[1]["passos"]))
+        # preço bloqueado: mais vendidos entram sem preço e o botão completa a mesma oferta
+        api("situacao", {"id": "BOM", "situacao": "descartada"})
+        b = buscar(); self.assertEqual(b["erro"], ""); n = lista("nova")
+        self.assertEqual(n["MLB777"]["por"], 0); self.assertNotIn("BOM", n)
+        self.assertEqual(api("situacao", {"id": "MLB777", "situacao": "aprovada"})[0], 400)
+        imp = {"loja": "Mercado Livre", "titulo": "Panela", "por": 50, "de": 100, "frete": True, "foto": "", "link": "",
+               "url": "https://www.mercadolivre.com.br/panela/p/MLB777"}
+        self.assertEqual(api("manual", imp)[1], {"id": "MLB777", "situacao": "aprovada"})
+        o = lista("aprovada")["MLB777"]; self.assertEqual((o["por"], o["posicao"], o["desconto"]), (50, 4, 50))
+        buscar(); self.assertEqual(lista("aprovada")["MLB777"]["por"], 50)  # nova busca não apaga o preço
+        self.assertEqual(api("manual", imp)[0], 400); self.assertNotIn("MLB777", lista("nova"))
+        estado["bloqueio"] = False
 
     def test_3_manual_e_seguranca(self):
         m = {"loja": "Shopee", "titulo": "Luz LED", "link": "https://s.shopee.com.br/abc", "por": "29.9", "de": "59.9", "frete": True, "foto": ""}
         self.assertEqual(api("manual", m)[0], 200); self.assertEqual(api("manual", m)[0], 400)
         self.assertEqual(api("manual", {**m, "link": "https://shopee.com.br/produto"})[0], 400)
         self.assertEqual(api("manual", {**m, "link": "https://s.shopee.com.br/z", "por": "x"})[0], 400)
+        v = {**m, "titulo": "Copo", "link": "", "url": "https://shopee.com.br/Copo-i.1.2"}
+        self.assertEqual(api("manual", {**m, "link": ""})[0], 400)
+        self.assertEqual(api("manual", {**v, "url": "https://shopee.com.br.golpe.com/x"})[0], 400)
+        self.assertEqual(api("manual", v)[1]["situacao"], "aprovada"); self.assertEqual(api("manual", v)[0], 400)
         self.assertEqual(api("buscar", {}, {})[0], 403); self.assertEqual(api("estado", None, {"Host": "golpe.com"})[0], 403)
 
 

@@ -89,6 +89,25 @@ def gravar(oid, tipo, d, categoria, posicao, dias_repetir, agora=None):
         return False
 
 
+def gravar_sem_preco(pid, d, categoria, posicao, dias_repetir, agora=None):
+    """Mais vendido cujo preço a API não informa: entra na fila com preço 0, a preencher pelo botão."""
+    agora = agora or time.time()
+    n = max(0, 42 - 2 * posicao)
+    with conexao() as c:
+        velha = c.execute("SELECT * FROM ofertas WHERE id=?", (pid,)).fetchone()
+        if velha and velha["situacao"] == "nova" and not velha["por"]:
+            c.execute("UPDATE ofertas SET categoria=?, posicao=?, nota=?, visto_em=? WHERE id=?",
+                      (categoria, posicao, n, agora, pid))
+            return False
+        if velha and (velha["situacao"] not in ("descartada", "postada")
+                      or agora - velha["mudou_em"] < dias_repetir * DIA):
+            return False
+        c.execute("""REPLACE INTO ofertas(id,tipo,loja,titulo,por,de,frete,foto,url,categoria,posicao,nota,
+                     visto_em,mudou_em) VALUES(?,'PRODUCT','Mercado Livre',?,0,0,0,?,?,?,?,?,?,?)""",
+                  (pid, d["titulo"], d["foto"], d["url"], categoria, posicao, n, agora, agora))
+        return True
+
+
 def atualizar_preco(c, velha, d, posicao, agora):
     aviso = velha["aviso"]
     if abs(velha["por"] - d["por"]) >= 0.01 and velha["situacao"] != "nova":

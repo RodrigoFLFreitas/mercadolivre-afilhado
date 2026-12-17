@@ -18,7 +18,7 @@ Ser afiliado não dá acesso à busca. É preciso criar uma aplicação, com a s
 4. Copie o App ID e a chave secreta para **Ajustes** e salve.
 5. Clique em **Testar conexão**. Os quatro itens devem aparecer como "funcionando".
 
-Se "Preço e desconto" falhar com 403, o Mercado Livre não liberou essa consulta para a sua aplicação. Nesse caso a busca automática não funciona, mas **Cadastrar na mão** continua funcionando.
+Se "Preço e desconto" falhar com 403, o Mercado Livre não liberou essa consulta para a sua aplicação. A busca então traz os mais vendidos só com nome e foto. Clique em **Ver preço no site** e, na página do produto, em **Mandar para o Achadinhos**: o preço entra na mesma oferta.
 
 ## Uso diário
 
@@ -26,7 +26,15 @@ Se "Preço e desconto" falhar com 403, o Mercado Livre não liberou essa consult
 2. **Gerar links**: copie os endereços, gere os links no painel de afiliados e cole de volta na mesma ordem. Se o gerador aceitar só um por vez, use Copiar endereço em cada linha.
 3. **Postar**: confira o preço, copie a foto, cole no WhatsApp, copie o texto, cole na legenda e envie. Depois clique em Já postei.
 
-Para a Shopee, use **Cadastrar na mão** com o link criado no painel de afiliados dela.
+## Botão "Mandar para o Achadinhos"
+
+Em **Ajustes**, arraste o botão para a barra de favoritos. Na página de um produto do Mercado Livre ou da Shopee, clique nele: o programa abre com nome, preço e foto preenchidos. O programa precisa estar aberto. Sempre compare o preço com o do site antes de salvar, porque as lojas mudam as páginas.
+
+Não depende do App ID do Mercado Livre. Se salvar sem o link de afiliado, a oferta fica em **Gerar links**.
+
+## Compartilhar
+
+Em **Postar**, o botão abre a janela de compartilhamento do Windows com a foto e o texto. É preciso ter o WhatsApp instalado pela Microsoft Store. Se o texto não aparecer na legenda, aperte Ctrl+V. Se o botão não aparecer, seu navegador não tem esse recurso: use Copiar foto e Copiar texto.
 
 ## Como sai a nota "Facilidade de venda" (0 a 100)
 
